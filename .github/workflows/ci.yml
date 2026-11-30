@@ -27,12 +27,10 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Compile main and test sources
-        # Phase 3 补齐测试 Profile / PGvector 测试配置后升级为:
-        # ./mvnw -B test -DexcludedGroups=llm-eval
+      - name: Run deterministic unit tests
         run: |
           chmod +x mvnw
-          ./mvnw -B test-compile
+          ./mvnw -B test -DexcludedGroups=llm-eval
 
   web:
     name: Web (Vue 3)
