@@ -1,0 +1,36 @@
+# Architecture — CampusWatch 架构与边界约定
+
+## 1. 技术栈版本（以实际构建文件为准）
+
+| 模块 | 核心技术与版本 | 构建与包管理 |
+| :--- | :--- | :--- |
+| `backend/` | Java 21、Spring Boot `4.1.3`、Spring AI `2.0.3`（OpenAI / PGvector）、Flyway、PostgreSQL Driver、Validation | Maven Wrapper (`mvnw`) |
+| `web/` | Vue `3.5`、TypeScript `~6.0`、Pinia `4`、Vue Router `5`、Vite `8`、Vitest `4`、Oxlint + ESLint `10` + Prettier | `pnpm` |
+| `mobile/` | uni-app `3.x`（Vue `3.4` + Vite `5` + TypeScript CLI 模板，支持 H5 与微信小程序等多端编译） | `pnpm` |
+
+> **ORM 选型状态**：`backend/pom.xml` 当前仅包含 PostgreSQL 驱动与 Flyway 迁移，尚未引入 ORM 依赖（候选：Spring Data JPA / Spring Data JDBC / MyBatis），将在第 3 阶段搭建数据库与黄金样例前确定并更新本文档。
+
+## 2. 三端职责边界
+
+- **`backend/`（唯一业务事实源与 AI 编排层）**
+  - 负责业务领域模型、数据持久化、数据库迁移（Flyway）、鉴权校验、权限控制与 Spring AI 编排（Prompt、RAG / PGvector、流式输出）。
+  - 所有外部模型 API Key 与向量库连接仅存在于后端环境变量，绝不暴露给前端。
+- **`web/`（桌面/管理端与完整交互界面）**
+  - 消费后端 REST / SSE 接口，不承载核心业务规则与敏感密钥。
+  - 状态管理使用 Pinia，路由使用 Vue Router，接口类型与请求层与 `docs/contracts/` 保持一致。
+- **`mobile/`（移动端 / 小程序客户端）**
+  - 面向校园移动场景（H5 / 微信小程序等），通过 `docs/contracts/` 约定的跨端兼容协议与后端通信。
+  - 将可复用的领域计算、格式化、协议解析抽离为无平台依赖的纯 TypeScript 模块；平台差异（网络请求、流式分块接收、本地存储）封装在独立适配层中。
+
+## 3. 接口与鉴权约定（草案，第 3 阶段定型）
+
+- **API 前缀**：统一使用 `/api/v1/...`。
+- **响应结构**：统一错误码与错误信息结构（详见 `docs/contracts/README.md`）。
+- **鉴权方案**：待第 3 阶段确定（预计采用无状态 Token / JWT 或 Session，需同时兼容 Web 与微信小程序 `Authorization: Bearer <token>` 请求头，不依赖仅浏览器可用的 Cookie 机制）。
+
+## 4. 环境与配置约定
+
+- **本地开发环境变量**：
+  - 后端通过环境变量或被 `.gitignore` 忽略的 `application-local.yaml` 注入敏感配置（如 `SPRING_DATASOURCE_URL`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`）。
+  - 前端通过 `.env.local`（被 `.gitignore` 忽略）覆盖本地 API 基址，提交仓库的仅限 `.env.example`。
+- **数据库迁移**：所有表结构与 `pgvector` 扩展初始化均通过 `backend/src/main/resources/db/migration/V*.sql`（Flyway）管理，禁止手工改库不留迁移脚本。
