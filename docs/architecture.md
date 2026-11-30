@@ -4,11 +4,11 @@
 
 | 模块 | 核心技术与版本 | 构建与包管理 |
 | :--- | :--- | :--- |
-| `backend/` | Java 21、Spring Boot `4.1.3`、Spring AI `2.0.3`（OpenAI / PGvector）、Flyway、PostgreSQL Driver、Validation | Maven Wrapper (`mvnw`) |
+| `backend/` | Java 21、Spring Boot `4.1.3`、Spring AI `2.0.3`（OpenAI / PGvector）、MyBatis-Plus `3.5.18.1`（Spring Boot 4 Starter）、Flyway、PostgreSQL Driver、Validation | Maven Wrapper (`mvnw`) |
 | `web/` | Vue `3.5`、TypeScript `~6.0`、Pinia `4`、Vue Router `5`、Vite `8`、Vitest `4`、Oxlint + ESLint `10` + Prettier | `pnpm` |
 | `mobile/` | uni-app `3.x`（Vue `3.4` + Vite `5` + TypeScript CLI 模板，支持 H5 与微信小程序等多端编译） | `pnpm` |
 
-> **ORM 选型状态**：`backend/pom.xml` 当前仅包含 PostgreSQL 驱动与 Flyway 迁移，尚未引入 ORM 依赖（候选：Spring Data JPA / Spring Data JDBC / MyBatis），将在第 3 阶段搭建数据库与黄金样例前确定并更新本文档。
+> **ORM 选型**：后端已确定使用 **MyBatis-Plus**（`com.baomidou:mybatis-plus-spring-boot4-starter:3.5.18.1`），表结构变更统一由 Flyway 管理。
 
 ## 2. 三端职责边界
 

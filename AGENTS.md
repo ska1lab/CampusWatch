@@ -5,7 +5,7 @@
 ## 1. 项目概览
 
 - **仓库类型**：Monorepo 全栈项目（`backend/`、`web/`、`mobile/`）
-- **Backend**：Spring Boot `4.1.3` + Java `21` + Maven Wrapper（`mvnw`）+ Spring AI `2.0.3`（OpenAI、PGvector）+ Flyway + PostgreSQL，主包名 `com.campuswatch`。
+- **Backend**：Spring Boot `4.1.3` + Java `21` + Maven Wrapper（`mvnw`）+ Spring AI `2.0.3`（OpenAI、PGvector）+ MyBatis-Plus `3.5.18.1` + Flyway + PostgreSQL，主包名 `com.campuswatch`。
 - **Web**：Vue `3.5` + TypeScript + Pinia + Vue Router + Vite + Vitest + Oxlint/ESLint + Prettier，包管理器 `pnpm`。
 - **Mobile**：uni-app（Vue 3 + Vite + TypeScript CLI 模板），包管理器 `pnpm`。
 

@@ -1,3 +1,35 @@
+server:
+  port: ${SERVER_PORT:8080}
+
 spring:
   application:
-    name: backend
+    name: campuswatch-backend
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/campuswatch}
+    username: ${SPRING_DATASOURCE_USERNAME:campuswatch}
+    password: ${SPRING_DATASOURCE_PASSWORD:campuswatch}
+  flyway:
+    enabled: ${SPRING_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY:placeholder-key}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      chat:
+        options:
+          model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
+      embedding:
+        options:
+          model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+    vectorstore:
+      pgvector:
+        initialize-schema: ${PGVECTOR_INITIALIZE_SCHEMA:true}
+        dimensions: ${PGVECTOR_DIMENSIONS:1536}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+campuswatch:
+  cors:
+    allowed-origin-patterns: ${CAMPUSWATCH_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}

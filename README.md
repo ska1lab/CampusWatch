@@ -24,16 +24,21 @@ CampusWatch/
 - **JDK**：21+
 - **Node.js**：`^22.18.0 || >=24.12.0`
 - **pnpm**：`10+`（当前开发环境 `12.x`）
-- **PostgreSQL + pgvector**：用于业务数据与向量检索（第 3 阶段通过 `docker-compose.yml` 提供本地一键启动）
+- **PostgreSQL + pgvector**：通过根目录 [docker-compose.yml](./docker-compose.yml) 一键启动（环境变量示例见 [.env.example](./.env.example)）
 
 ## 快速开始
+
+### 0. 启动本地数据库（PostgreSQL + pgvector）
+```bash
+cp .env.example .env            # 按需修改本地环境变量（.env 已被 .gitignore 忽略）
+docker compose up -d
+```
 
 ### 1. Backend (`backend/`)
 ```bash
 cd backend
-./mvnw spring-boot:run          # 启动后端服务（Windows PowerShell 使用 .\mvnw.cmd）
-./mvnw -B test-compile          # 编译主代码与测试代码
-./mvnw -B test                  # 运行确定性单元测试（需先完成测试环境/Profile 配置）
+./mvnw spring-boot:run                         # 启动后端服务（Windows PowerShell 使用 .\mvnw.cmd）
+./mvnw -B test -DexcludedGroups=llm-eval       # 运行确定性单元测试（不依赖外部 API）
 ```
 
 ### 2. Web (`web/`)

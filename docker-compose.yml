@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: campuswatch-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-campuswatch}
+      POSTGRES_USER: ${POSTGRES_USER:-campuswatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-campuswatch}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - campuswatch_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-campuswatch} -d ${POSTGRES_DB:-campuswatch}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  campuswatch_pgdata:

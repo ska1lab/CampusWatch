@@ -6,9 +6,11 @@
 
 | 子系统 | 职责 | 路径 | 状态 | 入口 / 源码链接 |
 | :--- | :--- | :--- | :--- | :--- |
-| Backend Scaffold | Spring Boot 4 + Spring AI 2 后端空白脚手架 | `backend/` | 运行中（脚手架阶段） | [BackendApplication.java](../../backend/src/main/java/com/campuswatch/BackendApplication.java) · [pom.xml](../../backend/pom.xml) |
-| Web Scaffold | Vue 3 + TypeScript + Pinia + Vue Router 空白脚手架 | `web/` | 运行中（脚手架阶段） | [main.ts](../../web/src/main.ts) · [package.json](../../web/package.json) |
-| Mobile Scaffold | uni-app（Vue 3 + Vite + TypeScript CLI）空白脚手架 | `mobile/` | 运行中（脚手架阶段） | [main.ts](../../mobile/src/main.ts) · [package.json](../../mobile/package.json) |
+| Health Check（黄金样例） | 贯通三端的 `GET /api/v1/health` 连通性与数据库探测接口及双端状态卡片 | `backend/`、`web/`、`mobile/` | 运行中 | [HealthController.java](../../backend/src/main/java/com/campuswatch/health/HealthController.java) · [health.ts](../../web/src/api/health.ts) · [health.ts](../../mobile/src/api/health.ts) |
+| Local Infra & Flyway | 本地 PostgreSQL 16 + pgvector Docker Compose 与基础扩展迁移 | `docker-compose.yml`、`backend/` | 运行中 | [docker-compose.yml](../../docker-compose.yml) · [V1__init_extensions.sql](../../backend/src/main/resources/db/migration/V1__init_extensions.sql) |
+| Backend Scaffold | Spring Boot 4 + Spring AI 2 + MyBatis-Plus 后端基础框架 | `backend/` | 运行中 | [BackendApplication.java](../../backend/src/main/java/com/campuswatch/BackendApplication.java) · [pom.xml](../../backend/pom.xml) |
+| Web Scaffold | Vue 3 + TypeScript + Pinia + Vue Router 前端应用 | `web/` | 运行中 | [main.ts](../../web/src/main.ts) · [package.json](../../web/package.json) |
+| Mobile Scaffold | uni-app（Vue 3 + Vite + TypeScript CLI）移动端应用 | `mobile/` | 运行中 | [main.ts](../../mobile/src/main.ts) · [package.json](../../mobile/package.json) |
 
 ## 新增子系统时
 

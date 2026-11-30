@@ -16,4 +16,7 @@
 
 ## 条目
 
-（暂无记录，首次发生返工或踩坑时按上述格式追加。）
+### 2026-11-30 | backend：PgVectorStore 未配置 dimensions 导致启动卡死
+- 现象：`spring-boot:run` 卡在 `Initializing PGVectorStore schema`，8080 端口未就绪。
+- 根因：`spring.ai.vectorstore.pgvector.dimensions` 默认为 `-1`，启动时会实时调用 `EmbeddingModel`（外部 OpenAI API）探测维度。
+- 预防：必须在 `application.yaml` 显式配置 `spring.ai.vectorstore.pgvector.dimensions`（如 `${PGVECTOR_DIMENSIONS:1536}`），避免启动阶段强依赖外网 LLM API。
