@@ -7,7 +7,7 @@ CampusWatch 是一个全栈 Monorepo 项目，包含后端服务（Spring Boot 4
 ```text
 CampusWatch/
 ├── backend/              # Spring Boot 4.1.3 + Java 21 + Spring AI 2.0.3 (Maven)
-├── web/                  # Vue 3 + TypeScript + Pinia + Vue Router + Vitest (pnpm)
+├── web/                  # Vue 3 + TypeScript + Pinia + Vue Router + Tailwind v4 + shadcn-vue + Axios (pnpm)
 ├── mobile/               # uni-app (unibest + Vue 3 + Vite + TS + wot-design-uni, pnpm)
 ├── docs/
 │   ├── architecture.md   # 技术栈、三端边界、鉴权与环境约定
