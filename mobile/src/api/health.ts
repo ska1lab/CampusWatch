@@ -1,9 +1,11 @@
-import { buildHealthUrl, parseHealthResponse, type HealthResponse } from './health-parser'
+import type { HealthResponse } from './health-parser'
+import { buildHealthUrl, parseHealthResponse } from './health-parser'
 
 export type { HealthResponse }
 
 export function getHealthUrl(): string {
-  return buildHealthUrl(import.meta.env.VITE_API_BASE_URL)
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_SERVER_BASEURL
+  return buildHealthUrl(baseUrl)
 }
 
 export function fetchHealth(): Promise<HealthResponse> {
@@ -22,7 +24,8 @@ export function fetchHealth(): Promise<HealthResponse> {
         }
         try {
           resolve(parseHealthResponse(res.data))
-        } catch (err) {
+        }
+        catch (err) {
           reject(err instanceof Error ? err : new Error('Failed to parse health response'))
         }
       },

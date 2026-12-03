@@ -21,10 +21,10 @@ export function parseHealthResponse(raw: unknown): HealthResponse {
   }
   const data = raw as Record<string, unknown>
   if (
-    (data.status !== 'UP' && data.status !== 'DEGRADED') ||
-    typeof data.service !== 'string' ||
-    typeof data.timestamp !== 'string' ||
-    (data.database !== 'UP' && data.database !== 'DOWN')
+    (data.status !== 'UP' && data.status !== 'DEGRADED')
+    || typeof data.service !== 'string'
+    || typeof data.timestamp !== 'string'
+    || (data.database !== 'UP' && data.database !== 'DOWN')
   ) {
     throw new Error('Health response does not match /api/v1/health contract')
   }

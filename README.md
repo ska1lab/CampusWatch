@@ -8,7 +8,7 @@ CampusWatch 是一个全栈 Monorepo 项目，包含后端服务（Spring Boot 4
 CampusWatch/
 ├── backend/              # Spring Boot 4.1.3 + Java 21 + Spring AI 2.0.3 (Maven)
 ├── web/                  # Vue 3 + TypeScript + Pinia + Vue Router + Vitest (pnpm)
-├── mobile/               # uni-app Vue 3 + Vite + TypeScript CLI (pnpm)
+├── mobile/               # uni-app (unibest + Vue 3 + Vite + TS + wot-design-uni, pnpm)
 ├── docs/
 │   ├── architecture.md   # 技术栈、三端边界、鉴权与环境约定
 │   ├── code-standards.md # Java/Spring AI、Vue、uni-app 编码规范
@@ -59,6 +59,7 @@ pnpm install
 pnpm dev:h5                     # 启动 H5 预览
 pnpm dev:mp-weixin              # 编译微信小程序开发包
 pnpm type-check                 # TypeScript 类型检查
+pnpm test:run                   # 运行 Vitest 单元测试
 pnpm build:h5                   # 构建 H5 生产包
 pnpm build:mp-weixin            # 构建微信小程序生产包
 ```
