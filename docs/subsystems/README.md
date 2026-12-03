@@ -6,9 +6,9 @@
 
 | 子系统 | 职责 | 路径 | 状态 | 入口 / 源码链接 |
 | :--- | :--- | :--- | :--- | :--- |
-| Health Check（黄金样例） | 贯通三端的 `GET /api/v1/health` 连通性与数据库探测接口及双端状态卡片 | `backend/`、`web/`、`mobile/` | 运行中 | [HealthController.java](../../backend/src/main/java/com/campuswatch/health/HealthController.java) · [health.ts](../../web/src/api/health.ts) · [health.ts](../../mobile/src/api/health.ts) |
-| Local Infra & Flyway | 本地 PostgreSQL 16 + pgvector Docker Compose 与基础扩展迁移 | `docker-compose.yml`、`backend/` | 运行中 | [docker-compose.yml](../../docker-compose.yml) · [V1__init_extensions.sql](../../backend/src/main/resources/db/migration/V1__init_extensions.sql) |
-| Backend Scaffold | Spring Boot 4 + Spring AI 2 + MyBatis-Plus 后端基础框架 | `backend/` | 运行中 | [BackendApplication.java](../../backend/src/main/java/com/campuswatch/BackendApplication.java) · [pom.xml](../../backend/pom.xml) |
+| Health Check（黄金样例） | 贯通三端的 `GET /api/v1/health` 连通性与数据库探测接口及双端状态卡片 | `backend/campuswatch-module-infra/`、`web/`、`mobile/` | 运行中 | [HealthController.java](../../backend/campuswatch-module-infra/src/main/java/com/campuswatch/module/infra/controller/health/HealthController.java) · [health.ts](../../web/src/api/health.ts) · [health.ts](../../mobile/src/api/health.ts) |
+| Local Infra & Flyway | 本地 PostgreSQL 16 + pgvector Docker Compose 与基础扩展迁移 | `docker-compose.yml`、`backend/campuswatch-server/` | 运行中 | [docker-compose.yml](../../docker-compose.yml) · [V1__init_extensions.sql](../../backend/campuswatch-server/src/main/resources/db/migration/V1__init_extensions.sql) |
+| Backend Modular Monolith | Spring Boot 4 + Spring AI 2 + MyBatis-Plus 轻量级多模块后端骨架（BOM / Framework / Infra / Server） | `backend/` | 运行中 | [pom.xml](../../backend/pom.xml) · [WebCorsConfig.java](../../backend/campuswatch-framework/campuswatch-spring-boot-starter-web/src/main/java/com/campuswatch/framework/web/config/WebCorsConfig.java) · [BackendApplication.java](../../backend/campuswatch-server/src/main/java/com/campuswatch/server/BackendApplication.java) |
 | Web Scaffold | Vue 3 + TypeScript + Pinia + Vue Router 前端应用 | `web/` | 运行中 | [main.ts](../../web/src/main.ts) · [package.json](../../web/package.json) |
 | Mobile Scaffold | uni-app（Vue 3 + Vite + TypeScript CLI）移动端应用 | `mobile/` | 运行中 | [main.ts](../../mobile/src/main.ts) · [package.json](../../mobile/package.json) |
 

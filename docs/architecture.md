@@ -12,7 +12,12 @@
 
 ## 2. 三端职责边界
 
-- **`backend/`（唯一业务事实源与 AI 编排层）**
+- **`backend/`（唯一业务事实源与 AI 编排层，轻量级多模块单体）**
+  - 采用 Maven 多模块单体架构：
+    - `campuswatch-dependencies`：统一 BOM，管理 Spring Boot `4.1.3`、Spring AI `2.0.3`、MyBatis-Plus `3.5.18.1` 及内部模块版本。
+    - `campuswatch-framework`：技术底座（`campuswatch-common` 轻量通用包、`campuswatch-spring-boot-starter-web` Web/CORS 自动装配）。
+    - `campuswatch-module-infra`：基础设施业务模块（当前承载 `health` 健康探测子系统）。
+    - `campuswatch-server`：唯一可执行启动宿主（`BackendApplication`、`application.yaml`、Flyway 迁移脚本）。
   - 负责业务领域模型、数据持久化、数据库迁移（Flyway）、鉴权校验、权限控制与 Spring AI 编排（Prompt、RAG / PGvector、流式输出）。
   - 所有外部模型 API Key 与向量库连接仅存在于后端环境变量，绝不暴露给前端。
 - **`web/`（桌面/管理端与完整交互界面）**
@@ -33,4 +38,4 @@
 - **本地开发环境变量**：
   - 后端通过环境变量或被 `.gitignore` 忽略的 `application-local.yaml` 注入敏感配置（如 `SPRING_DATASOURCE_URL`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`）。
   - 前端通过 `.env.local`（被 `.gitignore` 忽略）覆盖本地 API 基址，提交仓库的仅限 `.env.example`。
-- **数据库迁移**：所有表结构与 `pgvector` 扩展初始化均通过 `backend/src/main/resources/db/migration/V*.sql`（Flyway）管理，禁止手工改库不留迁移脚本。
+- **数据库迁移**：所有表结构与 `pgvector` 扩展初始化均通过 `backend/campuswatch-server/src/main/resources/db/migration/V*.sql`（Flyway）管理，禁止手工改库不留迁移脚本。
