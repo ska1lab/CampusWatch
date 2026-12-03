@@ -1,3 +1,5 @@
+import { getApiBaseUrl, http } from './http'
+
 export type ServiceStatus = 'UP' | 'DEGRADED'
 export type DatabaseStatus = 'UP' | 'DOWN'
 
@@ -8,12 +10,7 @@ export interface HealthResponse {
   database: DatabaseStatus
 }
 
-const DEFAULT_API_BASE_URL = 'http://localhost:8080'
-
-export function getApiBaseUrl(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL as string | undefined
-  return (configured?.trim() || DEFAULT_API_BASE_URL).replace(/\/+$/, '')
-}
+export { getApiBaseUrl }
 
 export function parseHealthResponse(raw: unknown): HealthResponse {
   if (!raw || typeof raw !== 'object') {
@@ -36,16 +33,10 @@ export function parseHealthResponse(raw: unknown): HealthResponse {
   }
 }
 
-export async function fetchHealth(baseUrl = getApiBaseUrl()): Promise<HealthResponse> {
-  const response = await fetch(`${baseUrl}/api/v1/health`, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-    },
-  })
-  if (!response.ok) {
-    throw new Error(`Health check failed with HTTP ${response.status}`)
-  }
-  const payload: unknown = await response.json()
-  return parseHealthResponse(payload)
+export async function fetchHealth(baseUrl?: string): Promise<HealthResponse> {
+  const response = await http.get<unknown>(
+    '/api/v1/health',
+    baseUrl ? { baseURL: baseUrl.replace(/\/+$/, '') } : undefined,
+  )
+  return parseHealthResponse(response.data)
 }
