@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | `backend/` | Java 21、Spring Boot `4.1.3`、Spring AI `2.0.3`（OpenAI / PGvector）、MyBatis-Plus `3.5.18.1`（Spring Boot 4 Starter）、Flyway、PostgreSQL Driver、Validation | Maven Wrapper (`mvnw`) |
 | `web/` | Vue `3.5`、TypeScript `~6.0`、Pinia `4`、Vue Router `5`、Vite `8`、Vitest `4`、Oxlint + ESLint `10` + Prettier | `pnpm` |
-| `mobile/` | uni-app `3.x`（Vue `3.4` + Vite `5` + TypeScript CLI 模板，支持 H5 与微信小程序等多端编译） | `pnpm` |
+| `mobile/` | uni-app `3.x`（`unibest 4.4.1` 脚手架：Vue `3.4` + Vite `5` + TypeScript `~5.8` + Pinia + UnoCSS + `wot-design-uni` + Vitest，支持 H5 与微信小程序编译） | `pnpm` |
 
 > **ORM 选型**：后端已确定使用 **MyBatis-Plus**（`com.baomidou:mybatis-plus-spring-boot4-starter:3.5.18.1`），表结构变更统一由 Flyway 管理。
 

@@ -1,4 +1,17 @@
+shamefullyHoist: true
+strictPeerDependencies: false
+autoInstallPeers: true
+
 allowBuilds:
+  "@swc/core": true
+  "@uni-helper/unocss-preset-uni": true
   esbuild: true
+  vue-demi: true
   core-js: false
   core-js-pure: false
+  es5-ext: false
+  less: false
+  protobufjs: false
+
+overrides:
+  unconfig: 7.3.2

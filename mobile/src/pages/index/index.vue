@@ -1,42 +1,19 @@
-<template>
-  <view class="page">
-    <view class="card">
-      <view class="header">
-        <text class="title">CampusWatch</text>
-        <text class="badge" :class="badgeClass">{{ statusLabel }}</text>
-      </view>
-
-      <text class="endpoint">{{ healthUrl }}</text>
-
-      <view v-if="health" class="details">
-        <view class="row">
-          <text class="label">Service</text>
-          <text class="value">{{ health.service }}</text>
-        </view>
-        <view class="row">
-          <text class="label">Database</text>
-          <text class="value">{{ health.database }}</text>
-        </view>
-        <view class="row">
-          <text class="label">Timestamp</text>
-          <text class="value">{{ health.timestamp }}</text>
-        </view>
-      </view>
-
-      <view v-else-if="errorMessage" class="error-box">
-        <text class="error-text">{{ errorMessage }}</text>
-      </view>
-
-      <button class="refresh-btn" :disabled="loading" @click="loadHealth">
-        {{ loading ? 'Checking...' : 'Refresh Status' }}
-      </button>
-    </view>
-  </view>
-</template>
-
-<script setup lang="ts">
+<script lang="ts" setup>
+import type { HealthResponse } from '@/api/health'
 import { computed, onMounted, ref } from 'vue'
-import { fetchHealth, getHealthUrl, type HealthResponse } from '../../api/health'
+import { fetchHealth, getHealthUrl } from '@/api/health'
+
+defineOptions({
+  name: 'Home',
+})
+
+definePage({
+  type: 'home',
+  style: {
+    navigationStyle: 'default',
+    navigationBarTitleText: 'CampusWatch',
+  },
+})
 
 const health = ref<HealthResponse | null>(null)
 const loading = ref(false)
@@ -44,13 +21,17 @@ const errorMessage = ref<string | null>(null)
 const healthUrl = getHealthUrl()
 
 const statusLabel = computed(() => {
-  if (loading.value) return 'CHECKING'
+  if (loading.value)
+    return 'CHECKING'
   return health.value?.status ?? 'OFFLINE'
 })
 
-const badgeClass = computed(() => {
-  if (!health.value) return 'offline'
-  return health.value.status.toLowerCase()
+const tagType = computed<'success' | 'warning' | 'danger' | 'primary'>(() => {
+  if (loading.value)
+    return 'primary'
+  if (!health.value)
+    return 'danger'
+  return health.value.status === 'UP' ? 'success' : 'warning'
 })
 
 async function loadHealth() {
@@ -58,10 +39,12 @@ async function loadHealth() {
   errorMessage.value = null
   try {
     health.value = await fetchHealth()
-  } catch (err) {
+  }
+  catch (err) {
     health.value = null
     errorMessage.value = err instanceof Error ? err.message : 'Unable to reach backend'
-  } finally {
+  }
+  finally {
     loading.value = false
   }
 }
@@ -71,105 +54,37 @@ onMounted(() => {
 })
 </script>
 
-<style>
-.page {
-  min-height: 100vh;
-  padding: 40rpx 32rpx;
-  background-color: #f8fafc;
-  box-sizing: border-box;
-}
+<template>
+  <view class="min-h-screen bg-slate-50 px-4 py-5 box-border">
+    <wd-card title="CampusWatch" custom-class="!mx-0">
+      <template #title>
+        <view class="flex items-center justify-between">
+          <text class="text-lg font-bold text-slate-900">CampusWatch</text>
+          <wd-tag :type="tagType" round>
+            {{ statusLabel }}
+          </wd-tag>
+        </view>
+      </template>
 
-.card {
-  background-color: #ffffff;
-  border-radius: 20rpx;
-  padding: 36rpx;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.06);
-}
+      <view class="mb-3 break-all text-xs text-slate-500">
+        {{ healthUrl }}
+      </view>
 
-.header {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16rpx;
-}
+      <wd-cell-group v-if="health" border>
+        <wd-cell title="Service" :value="health.service" />
+        <wd-cell title="Database" :value="health.database" />
+        <wd-cell title="Timestamp" :value="health.timestamp" />
+      </wd-cell-group>
 
-.title {
-  font-size: 40rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
+      <view v-else-if="errorMessage" class="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        {{ errorMessage }}
+      </view>
 
-.badge {
-  font-size: 24rpx;
-  font-weight: 700;
-  padding: 6rpx 18rpx;
-  border-radius: 999rpx;
-}
-
-.badge.up {
-  background-color: #dcfce7;
-  color: #166534;
-}
-
-.badge.degraded {
-  background-color: #fef9c3;
-  color: #854d0e;
-}
-
-.badge.offline {
-  background-color: #fee2e2;
-  color: #991b1b;
-}
-
-.endpoint {
-  display: block;
-  font-size: 24rpx;
-  color: #64748b;
-  margin-bottom: 28rpx;
-  word-break: break-all;
-}
-
-.details {
-  margin-bottom: 32rpx;
-}
-
-.row {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  padding: 16rpx 0;
-  border-bottom: 1rpx solid #f1f5f9;
-}
-
-.label {
-  font-size: 26rpx;
-  color: #64748b;
-}
-
-.value {
-  font-size: 26rpx;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.error-box {
-  padding: 20rpx;
-  border-radius: 12rpx;
-  background-color: #fef2f2;
-  margin-bottom: 32rpx;
-}
-
-.error-text {
-  font-size: 26rpx;
-  color: #991b1b;
-}
-
-.refresh-btn {
-  background-color: #0f172a;
-  color: #ffffff;
-  font-size: 28rpx;
-  font-weight: 600;
-  border-radius: 12rpx;
-}
-</style>
+      <template #footer>
+        <wd-button block type="primary" :loading="loading" @click="loadHealth">
+          {{ loading ? 'Checking...' : 'Refresh Status' }}
+        </wd-button>
+      </template>
+    </wd-card>
+  </view>
+</template>
