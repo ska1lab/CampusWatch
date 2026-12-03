@@ -21,7 +21,7 @@
 ## 3. 三端常用命令
 
 ### Backend (`backend/`)
-- 启动：`./mvnw spring-boot:run`（Windows PowerShell：`.\mvnw.cmd spring-boot:run`）
+- 启动：`./mvnw spring-boot:run`（Windows PowerShell：`.\mvnw.cmd spring-boot:run`，根 POM 默认跳过非 server 模块，亦可显式指定 `./mvnw -pl campuswatch-server -am spring-boot:run`）
 - 编译检查：`./mvnw -B test-compile`
 - 确定性单测：`./mvnw -B test -DexcludedGroups=llm-eval`
 - 真实模型评测（按需本地运行，不进 CI）：`./mvnw -B test -Dgroups=llm-eval`
