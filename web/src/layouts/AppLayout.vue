@@ -3,6 +3,7 @@ import { computed, onMounted, ref, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   ActivityIcon,
+  BellRingIcon,
   LogInIcon,
   LogOutIcon,
   MenuIcon,
@@ -39,6 +40,12 @@ const navItems: NavItem[] = [
     to: '/',
     label: 'System Overview',
     icon: ActivityIcon,
+  },
+  {
+    name: 'notices',
+    to: '/notices',
+    label: '预警与通知',
+    icon: BellRingIcon,
   },
   {
     name: 'environment',
