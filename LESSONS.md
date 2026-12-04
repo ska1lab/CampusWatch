@@ -25,3 +25,15 @@
 - 现象：`pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS`，`uni build` 找不到 `fs-extra`，`vue-tsc` 在构建前因缺失 `uni-pages.d.ts` 及 `wot-design-uni` 源码类型报错。
 - 根因：pnpm 12 不再从 `.npmrc` 读取 `shamefully-hoist` 等配置，且 `unibest` 默认 `tsconfig.json` 强引用了构建后才生成的 `.d.ts` 与第三方 `.vue` 源码。
 - 预防：将 `shamefullyHoist`、`allowBuilds` 与 `overrides` 统一写入 `mobile/pnpm-workspace.yaml`，并由 `create-base-files.js` 在 `pretype-check` 阶段兜底生成基础类型声明。
+
+### 2026-12-03 | 状态建模 · Windows 上 statechart 的报告生成
+
+- 现象为外层命令报 `spawn /bin/sh ENOENT`，未交付 TLC 报告。
+- 根因是启动器依赖 POSIX shell 回收子进程，原生 Windows 缺少该路径。
+- 预防措施是在独立临时目录直接运行技能的 `worker.ts` 并核对 TLC 报告，命令见[阶段 2 模型复现说明](docs/design/lifecycle.md)。
+
+### 2026-12-03 | 业务契约 · 资源命名与人工确认
+
+- 现象是同一复盘稿的生成与读取使用了两种资源名，撤销任务也未明确其确认凭据能否豁免必办事项。
+- 根因是逐行列出了接口和表，却没有把同一业务资源的全部动作与执行回执放在一起核对。
+- 预防措施是按资源核对各 Method 的路径，再逐项对照受控动作、确认类型、写入对象与唯一回执。
