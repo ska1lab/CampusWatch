@@ -79,6 +79,12 @@ function handleEntryClick(label: string, code?: string, path?: string) {
     })
     return
   }
+  if (code === 'MOBILE_KNOWLEDGE_QA' || path === '/pages/knowledge/index') {
+    uni.navigateTo({
+      url: '/pages/knowledge/index',
+    })
+    return
+  }
   toast.info(`${label}入口已按当前角色开放（业务流程将在后续切片接入）`)
 }
 

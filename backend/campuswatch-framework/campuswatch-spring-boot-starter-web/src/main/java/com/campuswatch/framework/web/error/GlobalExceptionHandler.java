@@ -3,6 +3,8 @@ package com.campuswatch.framework.web.error;
 import com.campuswatch.framework.common.error.ApiErrorResponse;
 import com.campuswatch.framework.common.error.BizException;
 import com.campuswatch.framework.common.error.ErrorCode;
+import com.campuswatch.framework.common.file.FileSecurityValidator;
+import com.campuswatch.framework.common.file.FileValidationException;
 import com.campuswatch.framework.web.trace.TraceIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -16,6 +18,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 /**
  * Translates domain and validation exceptions into the frozen CampusWatch error envelope.
@@ -50,9 +54,30 @@ public class GlobalExceptionHandler {
                                 TraceIdFilter.resolveTraceId(request)));
     }
 
+    @ExceptionHandler(FileValidationException.class)
+    public ResponseEntity<ApiErrorResponse> handleFileValidation(
+            FileValidationException ex, HttpServletRequest request) {
+        return ResponseEntity.status(422)
+                .body(
+                        new ApiErrorResponse(
+                                ex.getCode(), ex.getMessage(), TraceIdFilter.resolveTraceId(request)));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleMaxUploadSize(
+            MaxUploadSizeExceededException ex, HttpServletRequest request) {
+        return ResponseEntity.status(422)
+                .body(
+                        new ApiErrorResponse(
+                                FileSecurityValidator.CODE_FILE_SIZE_INVALID,
+                                "上传文件超过最大体积限制（10MB）",
+                                TraceIdFilter.resolveTraceId(request)));
+    }
+
     @ExceptionHandler({
         HttpMessageNotReadableException.class,
         MissingServletRequestParameterException.class,
+        MissingServletRequestPartException.class,
         MethodArgumentTypeMismatchException.class,
         ConstraintViolationException.class
     })
