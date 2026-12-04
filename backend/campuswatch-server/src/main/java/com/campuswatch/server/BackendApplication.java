@@ -1,9 +1,11 @@
 package com.campuswatch.server;
 
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication(scanBasePackages = "com.campuswatch")
+@MapperScan("com.campuswatch.module.**.dal")
 public class BackendApplication {
 
     public static void main(String[] args) {

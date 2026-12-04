@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '../App.vue'
-import { ApiError, http } from '@/api/http'
+import { ApiError, http, resetHttpAuth } from '@/api/http'
 import { routes } from '@/router'
 
 async function mountAppAt(path = '/') {
+  const pinia = createPinia()
   const router = createRouter({
     history: createMemoryHistory(),
     routes,
@@ -15,15 +17,17 @@ async function mountAppAt(path = '/') {
 
   const wrapper = mount(App, {
     global: {
-      plugins: [router],
+      plugins: [pinia, router],
     },
   })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, pinia }
 }
 
 describe('App', () => {
   afterEach(() => {
+    localStorage.clear()
+    resetHttpAuth()
     vi.restoreAllMocks()
   })
 

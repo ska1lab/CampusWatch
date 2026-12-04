@@ -47,6 +47,7 @@
 | 契约文档 | 状态 | 涉及端 | 说明 |
 | :--- | :--- | :--- | :--- |
 | [health.md](./health.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 黄金样例健康检查接口 `GET /api/v1/health` |
+| [auth.md](./auth.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 模拟账号登录、可撤销 Bearer 会话、本人资料与校区范围接口（S01） |
 
 ## 4. 待冻结的业务契约
 

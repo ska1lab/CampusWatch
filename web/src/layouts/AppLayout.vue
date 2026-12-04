@@ -1,17 +1,30 @@
 <script setup lang="ts">
-import { computed, ref, type Component } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { computed, onMounted, ref, type Component } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   ActivityIcon,
+  LogInIcon,
+  LogOutIcon,
   MenuIcon,
   Settings2Icon,
   ShieldCheckIcon,
   XIcon,
 } from '@lucide/vue'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
+import { ALL_CAMPUSES_SCOPE, useAuthStore } from '@/stores/auth'
 
 interface NavItem {
   name: string
@@ -36,6 +49,8 @@ const navItems: NavItem[] = [
 ]
 
 const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
 const mobileMenuOpen = ref(false)
 
 const pageTitle = computed(() => {
@@ -43,9 +58,31 @@ const pageTitle = computed(() => {
   return typeof title === 'string' ? title : 'System Overview'
 })
 
+const userInitials = computed(() => {
+  const name = authStore.actor?.displayName || authStore.actor?.login || 'CW'
+  return name.slice(0, 2).toUpperCase()
+})
+
 function closeMobileMenu() {
   mobileMenuOpen.value = false
 }
+
+function handleCampusChange(value: unknown) {
+  if (typeof value === 'string') {
+    authStore.selectCampus(value)
+  }
+}
+
+async function handleSignOut() {
+  await authStore.logout()
+  await router.push('/login')
+}
+
+onMounted(() => {
+  if (!authStore.initialized) {
+    void authStore.hydrateSession()
+  }
+})
 </script>
 
 <template>
@@ -85,11 +122,33 @@ function closeMobileMenu() {
           <span class="truncate">{{ item.label }}</span>
         </RouterLink>
       </nav>
+
+      <Separator />
+
+      <div class="flex flex-col gap-2 p-3">
+        <div v-if="authStore.isAuthenticated && authStore.actor" class="flex items-center gap-2.5">
+          <Avatar size="sm">
+            <AvatarFallback>{{ userInitials }}</AvatarFallback>
+          </Avatar>
+          <div class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-xs font-medium">{{ authStore.actor.displayName }}</span>
+            <span class="truncate font-mono text-xs text-muted-foreground">
+              {{ authStore.actor.login }}
+            </span>
+          </div>
+        </div>
+        <Button v-else as-child variant="outline" size="sm">
+          <RouterLink to="/login">
+            <LogInIcon data-icon="inline-start" />
+            模拟账号登录
+          </RouterLink>
+        </Button>
+      </div>
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col">
       <header class="flex h-14 items-center justify-between gap-4 border-b px-4 md:px-6">
-        <div class="flex items-center gap-3">
+        <div class="flex min-w-0 items-center gap-3">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -103,7 +162,54 @@ function closeMobileMenu() {
           <h1 class="truncate text-base font-semibold">{{ pageTitle }}</h1>
         </div>
 
-        <Badge variant="outline">v1</Badge>
+        <div class="flex items-center gap-2">
+          <Select
+            v-if="authStore.isDutyAdmin && authStore.availableCampuses.length > 0"
+            :model-value="authStore.selectedCampusId"
+            @update:model-value="handleCampusChange"
+          >
+            <SelectTrigger aria-label="顶部校区范围筛选" size="sm" class="w-44">
+              <SelectValue placeholder="授权校区" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectLabel>已授权校区</SelectLabel>
+                <SelectItem
+                  v-if="authStore.availableCampuses.length > 1"
+                  :value="ALL_CAMPUSES_SCOPE"
+                >
+                  全部授权校区（{{ authStore.availableCampuses.length }}）
+                </SelectItem>
+                <SelectItem
+                  v-for="campus in authStore.availableCampuses"
+                  :key="campus.id"
+                  :value="campus.id"
+                >
+                  {{ campus.name }}（{{ campus.code }}）
+                </SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+
+          <Button
+            v-if="authStore.isAuthenticated"
+            variant="outline"
+            size="sm"
+            :disabled="authStore.loading"
+            @click="handleSignOut"
+          >
+            <LogOutIcon data-icon="inline-start" />
+            退出
+          </Button>
+          <Button v-else as-child variant="outline" size="sm">
+            <RouterLink to="/login">
+              <LogInIcon data-icon="inline-start" />
+              登录
+            </RouterLink>
+          </Button>
+
+          <Badge variant="outline">v1</Badge>
+        </div>
       </header>
 
       <nav

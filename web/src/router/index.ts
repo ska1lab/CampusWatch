@@ -3,6 +3,12 @@ import AppLayout from '@/layouts/AppLayout.vue'
 
 export const routes: RouteRecordRaw[] = [
   {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { title: 'Sign In' },
+  },
+  {
     path: '/',
     component: AppLayout,
     children: [
