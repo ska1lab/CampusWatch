@@ -27,9 +27,12 @@ spring:
         dimensions: ${PGVECTOR_DIMENSIONS:1536}
 
 mybatis-plus:
+  type-handlers-package: com.campuswatch.module.identity.dal.handler
   configuration:
     map-underscore-to-camel-case: true
 
 campuswatch:
   cors:
     allowed-origin-patterns: ${CAMPUSWATCH_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}
+  auth:
+    session-ttl: ${CAMPUSWATCH_AUTH_SESSION_TTL:12h}

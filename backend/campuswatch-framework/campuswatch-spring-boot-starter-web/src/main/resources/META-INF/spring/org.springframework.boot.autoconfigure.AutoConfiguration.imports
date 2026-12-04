@@ -1,1 +1,2 @@
 com.campuswatch.framework.web.config.WebCorsConfig
+com.campuswatch.framework.web.config.WebFrameworkAutoConfiguration

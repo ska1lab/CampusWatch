@@ -23,6 +23,7 @@ public class WebCorsConfig implements WebMvcConfigurer {
                 .allowedOriginPatterns(corsProperties.allowedOriginPatterns().toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
+                .exposedHeaders("X-Trace-Id", "Location")
                 .maxAge(3600);
     }
 }
