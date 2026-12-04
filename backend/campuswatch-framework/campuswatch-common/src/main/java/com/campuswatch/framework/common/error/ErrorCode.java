@@ -15,6 +15,7 @@ public final class ErrorCode {
     public static final String VERSION_CONFLICT = "VERSION_CONFLICT";
     public static final String STALE_CONFIRMATION = "STALE_CONFIRMATION";
     public static final String ACK_NOT_REQUIRED = "ACK_NOT_REQUIRED";
+    public static final String INDEX_NOT_READY = "INDEX_NOT_READY";
     public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
 
     private ErrorCode() {}

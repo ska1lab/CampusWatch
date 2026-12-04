@@ -77,6 +77,21 @@ public class CampusDirectoryService {
         return normalized;
     }
 
+    public List<CampusSnapshot> listAllCampusSnapshots() {
+        return campusMapper.selectAllOrdered().stream()
+                .map(
+                        c ->
+                                new CampusSnapshot(
+                                        c.getId(),
+                                        c.getCode(),
+                                        c.getName(),
+                                        c.getTimeZone(),
+                                        c.getDirectoryVersion() == null
+                                                ? 1L
+                                                : c.getDirectoryVersion()))
+                .toList();
+    }
+
     public List<CampusSnapshot> findSnapshotsByIds(Set<UUID> campusIds) {
         if (campusIds == null || campusIds.isEmpty()) {
             return List.of();

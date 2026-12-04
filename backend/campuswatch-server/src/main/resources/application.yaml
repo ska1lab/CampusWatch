@@ -23,8 +23,12 @@ spring:
           model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
     vectorstore:
       pgvector:
-        initialize-schema: ${PGVECTOR_INITIALIZE_SCHEMA:true}
+        initialize-schema: ${PGVECTOR_INITIALIZE_SCHEMA:false}
         dimensions: ${PGVECTOR_DIMENSIONS:1536}
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 15MB
 
 mybatis-plus:
   type-handlers-package: com.campuswatch.module.identity.dal.handler
@@ -36,3 +40,8 @@ campuswatch:
     allowed-origin-patterns: ${CAMPUSWATCH_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}
   auth:
     session-ttl: ${CAMPUSWATCH_AUTH_SESSION_TTL:12h}
+  knowledge:
+    embedding-mode: ${CAMPUSWATCH_KNOWLEDGE_EMBEDDING_MODE:deterministic}
+    embedding-dimensions: ${PGVECTOR_DIMENSIONS:1536}
+    max-chunk-chars: ${CAMPUSWATCH_KNOWLEDGE_MAX_CHUNK_CHARS:500}
+    chunk-overlap-chars: ${CAMPUSWATCH_KNOWLEDGE_CHUNK_OVERLAP_CHARS:60}
