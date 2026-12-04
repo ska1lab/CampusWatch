@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useToast } from 'wot-design-uni/components/wd-toast'
 import { MOBILE_DEMO_PASSWORD, MOBILE_MOCK_PRESETS } from '@/api/auth-model'
 import { fetchHealth, getHealthUrl } from '@/api/health'
+import { buildReportEntryUrl } from '@/api/report-model'
 import { useMobileAuthStore } from '@/store/auth'
 
 defineOptions({
@@ -73,6 +74,14 @@ async function handleLogout() {
 }
 
 function handleEntryClick(label: string, code?: string, path?: string) {
+  if (code === 'MOBILE_REPORT_CREATE' || path === '/pages/report/index') {
+    uni.navigateTo({
+      url: buildReportEntryUrl({
+        campusId: authStore.selectedReportingCampusId,
+      }),
+    })
+    return
+  }
   if (code === 'MOBILE_INBOX' || path === '/pages/inbox/index') {
     uni.navigateTo({
       url: '/pages/inbox/index',
@@ -229,7 +238,7 @@ onMounted(() => {
             <wd-button
               type="primary"
               custom-class="flex-1"
-              @click="handleEntryClick(`安全上报（${authStore.selectedReportingCampus?.name ?? '待选校区'}）`)"
+              @click="handleEntryClick(`安全上报（${authStore.selectedReportingCampus?.name ?? '待选校区'}）`, 'MOBILE_REPORT_CREATE', '/pages/report/index')"
             >
               发起安全上报
             </wd-button>

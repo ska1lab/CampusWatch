@@ -15,6 +15,7 @@ import {
   deriveReceiptBadge,
   resolveNoticeKindLabel,
 } from '@/api/inbox-model'
+import { buildReportEntryUrl } from '@/api/report-model'
 import { useMobileAuthStore } from '@/store/auth'
 
 defineOptions({
@@ -43,6 +44,22 @@ const badge = computed(() =>
     : null,
 )
 const showAckButton = computed(() => canSubmitAcknowledgement(detail.value))
+const showReportFromWarning = computed(
+  () => authStore.actor?.role === 'STUDENT_STAFF' && detail.value?.noticeKind === 'WARNING',
+)
+
+function handleReportFromWarning() {
+  if (!detail.value) {
+    return
+  }
+  uni.navigateTo({
+    url: buildReportEntryUrl({
+      sourceDeliveryId: detail.value.deliveryId,
+      sourceTitle: detail.value.title,
+      campusId: detail.value.campusAtPublish,
+    }),
+  })
+}
 
 async function loadAndMarkRead() {
   if (!authStore.accessToken || !deliveryId.value) {
@@ -164,6 +181,15 @@ onLoad((query) => {
             disabled
           >
             已完成收悉确认
+          </wd-button>
+          <wd-button
+            v-if="showReportFromWarning"
+            block
+            type="warning"
+            plain
+            @click="handleReportFromWarning"
+          >
+            基于此预警上报现场情况
           </wd-button>
           <wd-button block plain size="small" :loading="loading" @click="loadAndMarkRead">
             刷新最新回执状态
