@@ -47,3 +47,7 @@
 | 契约文档 | 状态 | 涉及端 | 说明 |
 | :--- | :--- | :--- | :--- |
 | [health.md](./health.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 黄金样例健康检查接口 `GET /api/v1/health` |
+
+## 4. 待冻结的业务契约
+
+六个业务域共有 61 个候选 Method 与路径组合，每项都标明调用端、流式模式和首次交付切片。各片在实现前冻结相应的字段、权限、错误和样例。[跨端接口清单](./phase-2-inventory.md) · [阶段 3 切片与 Issues](../design/phase-3-slices.md)
