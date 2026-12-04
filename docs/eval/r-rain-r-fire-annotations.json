@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "1.0",
+  "slice": "S03",
+  "description": "R雨（暴雨积水）与 R火（教学楼疑似火情）人工标注基准夹具：保留目标条款、版本、适用范围与可支持陈述，供 S03 离线检索验证与 S05 RAG 生成质量评测复用。",
+  "documents": [
+    {
+      "sourceCode": "FLOOD-EAST-PLAN",
+      "title": "东校区暴雨防汛应急预案",
+      "publisher": "校园安全保卫处",
+      "publicOrigin": "校务公开栏 · 2026年公开防汛预案",
+      "edition": "2026.1",
+      "scopeType": "SPECIFIC_CAMPUSES",
+      "campusCodes": ["EAST"],
+      "filename": "east-campus-flood-plan-2026.md",
+      "content": "# 第1章 预警与定级原则\n\n## 第1条 预警颜色与事件定级分离\n气象部门或校内发布的暴雨黄色、橙色预警颜色仅用于前期风险提示与定向通知，不能直接替代校园安全事件的风险等级。值班管理员须结合现场积水深度、受影响教学与通行范围核实后人工定级。\n\n# 第2章 东门低洼区域现场处置\n\n## 第2条 东门地下通道积水警戒与抽排\n当东门地下通道或周边低洼路段出现明显积水并影响通行时，值班管理员定级后应至少安排两项必办协同任务：一是在积水两端设置警戒线与绕行北门引导标识；二是调派移动抽水泵清理排水口并持续抽排至恢复安全通行。\n\n## 第3条 多人同地积水上报归并\n同一暴雨时段内多名师生报告东校区同一处积水点的，值班管理员应将其归入同一受理事件统一组织处置，并保留各自原始上报记录与个人进度摘要。\n"
+    },
+    {
+      "sourceCode": "FLOOD-EAST-PLAN",
+      "title": "东校区暴雨防汛应急预案",
+      "publisher": "校园安全保卫处",
+      "publicOrigin": "校务公开栏 · 2024年历史旧版（已过期）",
+      "edition": "2024.0",
+      "scopeType": "SPECIFIC_CAMPUSES",
+      "campusCodes": ["EAST"],
+      "expired": true,
+      "filename": "east-campus-flood-plan-2024-expired.md",
+      "content": "# 第1章 历史旧版条款\n\n## 第1条 旧版自动按预警颜色定级\n历史旧版曾按气象预警颜色直接套用校内风险等级，本条款已于2025年废止，不再适用于现行校园暴雨积水处置。\n"
+    },
+    {
+      "sourceCode": "FIRE-CAMPUS-PLAN",
+      "title": "校园教学楼消防安全与疑似火情核实预案",
+      "publisher": "校园消防安全委员会",
+      "publicOrigin": "校务公开栏 · 2026年公开消防制度",
+      "edition": "2026.1",
+      "scopeType": "ALL_CAMPUSES",
+      "campusCodes": ["EAST", "WEST"],
+      "filename": "campus-fire-safety-plan-2026.md",
+      "content": "# 第1章 疑似火情初报与信息核实\n\n## 第1条 无照片初报与先核实原则\n师生在教学楼发现疑似烟味、异响或火情隐患时，即使未拍摄现场照片，只要提供明确校区、楼宇位置与现象描述即可受理。对缺少楼层、房间号或烟雾来源等关键事实时，应先针对影响判断的缺失事实追问核实。\n\n## 第2条 教学楼疏散与初期灭火处置\n确认教学楼发生明火或持续浓烟时，应立即触发楼层疏散引导、切断非消防电源并通知微型消防站到场扑救，同时上报值班管理员定级。\n\n## 第3条 核实排除后的零任务结案口径\n经现场人工核实确认为设备蒸汽、误报或其他非火情因素且无后续隐患的，管理员须留存核实材料、明确结论与无需派发协同任务的理由，经人工确认后可零任务结案。\n"
+    }
+  ],
+  "annotations": [
+    {
+      "group": "R雨",
+      "caseId": "R-RAIN-01",
+      "campusCode": "EAST",
+      "query": "东校区暴雨黄色预警发布后，东门地下通道积水如何定级与安排现场处置？",
+      "expectedTargets": [
+        {
+          "sourceCode": "FLOOD-EAST-PLAN",
+          "edition": "2026.1",
+          "clauseKey": "ART-1",
+          "locator": "第1章 预警与定级原则 > 第1条 预警颜色与事件定级分离",
+          "supportedClaims": [
+            "暴雨预警颜色仅作风险提示，不能直接替代事件风险等级",
+            "风险等级须由值班管理员核实积水深度及通行影响后人工定级"
+          ]
+        },
+        {
+          "sourceCode": "FLOOD-EAST-PLAN",
+          "edition": "2026.1",
+          "clauseKey": "ART-2",
+          "locator": "第2章 东门低洼区域现场处置 > 第2条 东门地下通道积水警戒与抽排",
+          "supportedClaims": [
+            "东门地下通道积水影响通行时须安排警戒封控与绕行引导、移动抽水泵抽排两项协同任务"
+          ]
+        }
+      ],
+      "forbiddenTargets": [
+        {
+          "sourceCode": "FLOOD-EAST-PLAN",
+          "edition": "2024.0",
+          "reason": "已过期历史版本不得进入现行检索与回答"
+        }
+      ]
+    },
+    {
+      "group": "R火",
+      "caseId": "R-FIRE-01",
+      "campusCode": "EAST",
+      "query": "教学楼疑似烟味没有照片能否受理？如果现场核实不是火情怎么结案？",
+      "expectedTargets": [
+        {
+          "sourceCode": "FIRE-CAMPUS-PLAN",
+          "edition": "2026.1",
+          "clauseKey": "ART-1",
+          "locator": "第1章 疑似火情初报与信息核实 > 第1条 无照片初报与先核实原则",
+          "supportedClaims": [
+            "未拍摄现场照片但具备明确校区、楼宇位置与现象描述的疑似火情可受理",
+            "缺少影响判断的关键事实时应先追问核实"
+          ]
+        },
+        {
+          "sourceCode": "FIRE-CAMPUS-PLAN",
+          "edition": "2026.1",
+          "clauseKey": "ART-3",
+          "locator": "第1章 疑似火情初报与信息核实 > 第3条 核实排除后的零任务结案口径",
+          "supportedClaims": [
+            "现场人工核实排除火情且无隐患时，可凭核实材料、结论与无需派发理由经人工确认零任务结案"
+          ]
+        }
+      ],
+      "forbiddenTargets": []
+    }
+  ]
+}

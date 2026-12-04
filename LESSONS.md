@@ -57,3 +57,13 @@
 - 现象：将草案与确认服务放入 `com.campuswatch.module.assistance` 时，`ArchitectureGuardTest` 对 `ObjectMapper` 与 MyBatis `@Mapper` 报错。
 - 根因：`ASSISTANCE_MUST_NOT_DIRECTLY_ACCESS_BUSINESS_DAL` 将 `assistance` 严格保留给 S06 Agent 编排并禁止依赖包外任何 `*Mapper` 类。
 - 预防：跨切片通用的人工草案与确认域放在 `com.campuswatch.module.confirmation`，`assistance` 仅留作后续 Agent 编排并经服务层调用。
+
+### 2026-12-04 | backend：@ConditionalOnMissingBean 标注在 @Component 扫描类上导致依赖缺失
+- 现象：集成测试启动 `BackendApplication` 报 `NoSuchBeanDefinitionException: KnowledgeEmbeddingPort`。
+- 根因：在组件扫描的 `@Component` 上直接使用 `@ConditionalOnMissingBean` 会因装配顺序失效导致 Bean 被跳过。
+- 预防：可切换适配器的默认实现改用 `@ConditionalOnProperty(..., matchIfMissing = true)`，或放在 `@AutoConfiguration` 的 `@Bean` 方法中声明。
+
+### 2026-12-04 | mobile：vite-plugin-uni-pages 生成的 uni-pages.d.ts 导致构建后 vue-tsc 报 tabbar 路径类型错误
+- 现象：执行 `pnpm build:h5` 后再运行 `pnpm type-check`，`tabbar/config.ts` 报 `pages/index/index` 不可赋值给 `_LocationUrl`。
+- 根因：`vite-plugin-uni-pages` 将 tabBar 页面移入 `SwitchTabOptions` 并从 `_LocationUrl` 剔除，而 `tabbar/types.ts` 仅引用了 `_LocationUrl`。
+- 预防：`tabbar/types.ts` 的 `TabBarPagePath` 显式并入 tabBar 页面字面量，保证构建前后 `vue-tsc` 均通过。

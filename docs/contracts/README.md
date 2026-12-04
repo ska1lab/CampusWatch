@@ -49,6 +49,7 @@
 | [health.md](./health.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 黄金样例健康检查接口 `GET /api/v1/health` |
 | [auth.md](./auth.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 模拟账号登录、可撤销 Bearer 会话、本人资料与校区范围接口（S01） |
 | [notices.md](./notices.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 人工草案修订、确认凭据回执、定向通知发布与个人消息中心已读/收悉接口（S02） |
+| [knowledge.md](./knowledge.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 受控文件上传下载、公开知识来源与版本审核、pgvector 索引重试、范围过滤检索与条款定位接口（S03） |
 
 ## 4. 待冻结的业务契约
 
