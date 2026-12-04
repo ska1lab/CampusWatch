@@ -50,4 +50,33 @@ public class IdentityAuthorizationService {
         List<String> roleNames = roles.stream().map(Enum::name).toList();
         return accountMapper.selectActiveRecipients(campusIds, roleNames);
     }
+
+    /**
+     * Resolves deduplicated active recipients as DAL-free service snapshots.
+     */
+    public List<RecipientSnapshot> resolveRecipientSnapshots(
+            Set<UUID> campusIds, Set<ActorRole> roles) {
+        return resolveRecipients(campusIds, roles).stream()
+                .map(
+                        acc ->
+                                new RecipientSnapshot(
+                                        acc.getId(),
+                                        acc.getLogin(),
+                                        acc.getDisplayName(),
+                                        ActorRole.valueOf(acc.getRole()),
+                                        acc.getHomeCampusId()))
+                .toList();
+    }
+
+    public void requireAllAdminCampusGrants(AuthenticatedActor actor, Set<UUID> campusIds) {
+        requireRole(actor, ActorRole.DUTY_ADMIN);
+        if (campusIds == null || campusIds.isEmpty()) {
+            throw BizException.validationError("请至少选择一个目标校区");
+        }
+        for (UUID campusId : campusIds) {
+            if (campusId == null || !actor.hasCampusGrant(campusId)) {
+                throw BizException.forbidden("当前管理员未获所选校区的管理授权");
+            }
+        }
+    }
 }

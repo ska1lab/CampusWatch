@@ -19,6 +19,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: 'System Overview' },
       },
       {
+        path: 'notices',
+        name: 'notices',
+        component: () => import('@/views/NoticesView.vue'),
+        meta: { title: '预警与通知' },
+      },
+      {
         path: 'environment',
         name: 'environment',
         component: () => import('@/views/EnvironmentView.vue'),

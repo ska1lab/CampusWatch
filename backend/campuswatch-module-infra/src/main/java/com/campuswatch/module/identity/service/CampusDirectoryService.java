@@ -9,6 +9,8 @@ import com.campuswatch.module.identity.dal.CampusMapper;
 import com.campuswatch.module.identity.dal.dataobject.CampusDO;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /**
@@ -73,6 +75,25 @@ public class CampusDirectoryService {
             throw BizException.validationError("scope 仅支持 MANAGED 或 REPORTING");
         }
         return normalized;
+    }
+
+    public List<CampusSnapshot> findSnapshotsByIds(Set<UUID> campusIds) {
+        if (campusIds == null || campusIds.isEmpty()) {
+            return List.of();
+        }
+        return campusMapper.selectAllOrdered().stream()
+                .filter(c -> campusIds.contains(c.getId()))
+                .map(
+                        c ->
+                                new CampusSnapshot(
+                                        c.getId(),
+                                        c.getCode(),
+                                        c.getName(),
+                                        c.getTimeZone(),
+                                        c.getDirectoryVersion() == null
+                                                ? 1L
+                                                : c.getDirectoryVersion()))
+                .toList();
     }
 
     public static CampusSummaryVO toSummary(CampusDO campus) {

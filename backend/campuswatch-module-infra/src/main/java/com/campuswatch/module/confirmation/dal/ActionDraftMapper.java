@@ -1,0 +1,75 @@
+package com.campuswatch.module.confirmation.dal;
+
+import com.campuswatch.module.confirmation.dal.dataobject.ActionDraftDO;
+import java.time.Instant;
+import java.util.UUID;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+@Mapper
+public interface ActionDraftMapper {
+
+    @Insert(
+            """
+            INSERT INTO action_draft (
+                id, author_id, source_run_id, origin, action_type, target_ref,
+                status, current_revision_no, version, created_at, updated_at
+            ) VALUES (
+                #{id}, #{authorId}, #{sourceRunId}, #{origin}, #{actionType}, #{targetRef},
+                #{status}, #{currentRevisionNo}, #{version}, #{createdAt}, #{updatedAt}
+            )
+            """)
+    int insertDraft(ActionDraftDO draft);
+
+    @Select(
+            """
+            SELECT id, author_id, source_run_id, origin, action_type, target_ref,
+                   status, current_revision_no, version, created_at, updated_at
+            FROM action_draft
+            WHERE id = #{id}
+            """)
+    ActionDraftDO selectById(@Param("id") UUID id);
+
+    @Select(
+            """
+            SELECT id, author_id, source_run_id, origin, action_type, target_ref,
+                   status, current_revision_no, version, created_at, updated_at
+            FROM action_draft
+            WHERE id = #{id}
+            FOR UPDATE
+            """)
+    ActionDraftDO selectByIdForUpdate(@Param("id") UUID id);
+
+    @Update(
+            """
+            UPDATE action_draft
+            SET current_revision_no = #{newRevisionNo},
+                status = #{status},
+                version = version + 1,
+                updated_at = #{updatedAt}
+            WHERE id = #{id}
+              AND current_revision_no = #{expectedRevisionNo}
+            """)
+    int advanceRevision(
+            @Param("id") UUID id,
+            @Param("expectedRevisionNo") int expectedRevisionNo,
+            @Param("newRevisionNo") int newRevisionNo,
+            @Param("status") String status,
+            @Param("updatedAt") Instant updatedAt);
+
+    @Update(
+            """
+            UPDATE action_draft
+            SET status = #{status},
+                version = version + 1,
+                updated_at = #{updatedAt}
+            WHERE id = #{id}
+            """)
+    int updateStatus(
+            @Param("id") UUID id,
+            @Param("status") String status,
+            @Param("updatedAt") Instant updatedAt);
+}
