@@ -15,6 +15,9 @@ import com.campuswatch.module.confirmation.controller.vo.CreateDraftRevisionRequ
 import com.campuswatch.module.confirmation.controller.vo.DraftRevisionVO;
 import com.campuswatch.module.confirmation.controller.vo.NoticeDraftPayloadVO;
 import com.campuswatch.module.confirmation.controller.vo.ReviewedNoticeSnapshotVO;
+import com.campuswatch.module.confirmation.controller.vo.ReviewedRiskSnapshotVO;
+import com.campuswatch.module.confirmation.controller.vo.RiskBasisRefVO;
+import com.campuswatch.module.confirmation.controller.vo.RiskDecisionDraftPayloadVO;
 import com.campuswatch.module.confirmation.dal.ActionConfirmationMapper;
 import com.campuswatch.module.confirmation.dal.ActionDraftMapper;
 import com.campuswatch.module.confirmation.dal.DraftRevisionMapper;
@@ -37,19 +40,23 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * Manages manual action drafts, append-only revisions, human confirmations, and live confirmation
- * staleness checks. Never mutates formal notice/delivery tables directly.
+ * staleness checks across PUBLISH_NOTICE and SET_RISK_LEVEL actions. Never mutates formal target
+ * domain tables directly.
  */
 @Service
 public class ActionDraftService {
 
     public static final String ORIGIN_MANUAL = "MANUAL";
+    public static final String ACTION_SET_RISK_LEVEL = "SET_RISK_LEVEL";
     public static final String STATUS_DRAFT = "DRAFT";
     public static final String STATUS_CONFIRMED = "CONFIRMED";
     public static final String STATUS_EXECUTED = "EXECUTED";
@@ -59,6 +66,8 @@ public class ActionDraftService {
     public static final String CONF_EXECUTED = "EXECUTED";
     public static final String CONF_STALE = "STALE";
 
+    public static final Set<String> VALID_RISK_LEVELS = Set.of("LOW", "MEDIUM", "HIGH");
+
     private static final String OP_CREATE_DRAFT = "CREATE_ACTION_DRAFT";
     private static final String OP_CONFIRM_DRAFT = "CONFIRM_ACTION_DRAFT";
 
@@ -66,6 +75,7 @@ public class ActionDraftService {
     private final DraftRevisionMapper draftRevisionMapper;
     private final ActionConfirmationMapper actionConfirmationMapper;
     private final NoticeAudienceResolver audienceResolver;
+    private final ObjectProvider<RiskTargetLookupPort> riskTargetLookupProvider;
     private final IdentityAuthorizationService identityAuthorizationService;
     private final CommandReceiptService commandReceiptService;
     private final AuditTrailService auditTrailService;
@@ -77,6 +87,7 @@ public class ActionDraftService {
             DraftRevisionMapper draftRevisionMapper,
             ActionConfirmationMapper actionConfirmationMapper,
             NoticeAudienceResolver audienceResolver,
+            ObjectProvider<RiskTargetLookupPort> riskTargetLookupProvider,
             IdentityAuthorizationService identityAuthorizationService,
             CommandReceiptService commandReceiptService,
             AuditTrailService auditTrailService,
@@ -86,6 +97,7 @@ public class ActionDraftService {
         this.draftRevisionMapper = draftRevisionMapper;
         this.actionConfirmationMapper = actionConfirmationMapper;
         this.audienceResolver = audienceResolver;
+        this.riskTargetLookupProvider = riskTargetLookupProvider;
         this.identityAuthorizationService = identityAuthorizationService;
         this.commandReceiptService = commandReceiptService;
         this.auditTrailService = auditTrailService;
@@ -107,15 +119,28 @@ public class ActionDraftService {
         identityAuthorizationService.requireRole(actor, ActorRole.DUTY_ADMIN);
 
         String actionType = normalizeActionType(request.actionType());
-        NoticeDraftPayloadVO normalized =
-                audienceResolver.normalizeAndValidatePayload(request.payload());
+        if (ACTION_SET_RISK_LEVEL.equals(actionType)) {
+            return createRiskDecisionDraft(actor, request, idempotencyKey, traceId);
+        }
+        return createNoticeDraft(actor, request, idempotencyKey, traceId);
+    }
+
+    private DraftCreationResult createNoticeDraft(
+            AuthenticatedActor actor,
+            CreateActionDraftRequest request,
+            String idempotencyKey,
+            String traceId) {
+        NoticeDraftPayloadVO rawPayload = convertNoticePayload(request.payload());
+        NoticeDraftPayloadVO normalized = audienceResolver.normalizeAndValidatePayload(rawPayload);
         audienceResolver.requireExistingCampuses(normalized.campusIds());
         requireAuthorizedCampusesWithAttempt(
                 actor, normalized.campusIds(), OP_CREATE_DRAFT, null, null, traceId);
 
         String normalizedKey = normalizeOptionalKey(idempotencyKey);
         String editReason = normalizeOptionalReason(request.editReason());
-        String requestDigest = computeDraftRequestDigest(actionType, normalized, editReason);
+        String requestDigest =
+                computeDraftRequestDigest(
+                        NoticeAudienceResolver.ACTION_PUBLISH_NOTICE, null, normalized, editReason);
 
         if (normalizedKey != null) {
             Optional<CommandReceiptRecord> existing =
@@ -149,7 +174,7 @@ public class ActionDraftService {
         draft.setAuthorId(actor.accountId());
         draft.setSourceRunId(null);
         draft.setOrigin(ORIGIN_MANUAL);
-        draft.setActionType(actionType);
+        draft.setActionType(NoticeAudienceResolver.ACTION_PUBLISH_NOTICE);
         draft.setTargetRef(reservedNoticeId);
         draft.setStatus(STATUS_DRAFT);
         draft.setCurrentRevisionNo(1);
@@ -182,6 +207,90 @@ public class ActionDraftService {
         return new DraftCreationResult(buildDraftResponse(actor, draft, List.of(revision)), false);
     }
 
+    private DraftCreationResult createRiskDecisionDraft(
+            AuthenticatedActor actor,
+            CreateActionDraftRequest request,
+            String idempotencyKey,
+            String traceId) {
+        UUID incidentId = request.targetRef();
+        if (incidentId == null) {
+            throw BizException.validationError("SET_RISK_LEVEL 草案必须提供 targetRef（事件 ID）");
+        }
+        RiskIncidentTargetSnapshot incident = requireVisibleIncident(actor, incidentId, traceId);
+        if ("CLOSED".equals(incident.phase())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "已结案事件不可再拟定风险定级或调级草案");
+        }
+
+        RiskDecisionDraftPayloadVO normalized = normalizeAndValidateRiskPayload(request.payload());
+        String normalizedKey = normalizeOptionalKey(idempotencyKey);
+        String editReason = normalizeOptionalReason(request.editReason());
+        String requestDigest =
+                computeDraftRequestDigest(ACTION_SET_RISK_LEVEL, incidentId, normalized, editReason);
+
+        if (normalizedKey != null) {
+            Optional<CommandReceiptRecord> existing =
+                    commandReceiptService.findByActorOperationAndKey(
+                            actor.accountId(), OP_CREATE_DRAFT, normalizedKey);
+            if (existing.isPresent()) {
+                CommandReceiptRecord receipt = existing.get();
+                if (!requestDigest.equals(receipt.requestDigest())) {
+                    auditTrailService.recordAttempt(
+                            traceId,
+                            actor.accountId(),
+                            incident.campusId(),
+                            OP_CREATE_DRAFT,
+                            incidentId,
+                            null,
+                            "REJECTED",
+                            ErrorCode.IDEMPOTENCY_CONFLICT);
+                    throw BizException.conflict(
+                            ErrorCode.IDEMPOTENCY_CONFLICT, "同一 Idempotency-Key 对应不同的草案内容");
+                }
+                return new DraftCreationResult(getDraft(actor, receipt.resultRef()), true);
+            }
+        }
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        UUID draftId = UUID.randomUUID();
+
+        ActionDraftDO draft = new ActionDraftDO();
+        draft.setId(draftId);
+        draft.setAuthorId(actor.accountId());
+        draft.setSourceRunId(null);
+        draft.setOrigin(ORIGIN_MANUAL);
+        draft.setActionType(ACTION_SET_RISK_LEVEL);
+        draft.setTargetRef(incidentId);
+        draft.setStatus(STATUS_DRAFT);
+        draft.setCurrentRevisionNo(1);
+        draft.setVersion(1L);
+        draft.setCreatedAt(now);
+        draft.setUpdatedAt(now);
+        actionDraftMapper.insertDraft(draft);
+
+        DraftRevisionDO revision = new DraftRevisionDO();
+        revision.setDraftId(draftId);
+        revision.setRevisionNo(1);
+        revision.setPayload(writeJson(normalized));
+        revision.setEditorId(actor.accountId());
+        revision.setEditReason(editReason);
+        revision.setCreatedAt(now);
+        draftRevisionMapper.insertRevision(revision);
+
+        if (normalizedKey != null) {
+            commandReceiptService.recordReceipt(
+                    actor.accountId(),
+                    OP_CREATE_DRAFT,
+                    normalizedKey,
+                    requestDigest,
+                    null,
+                    draftId,
+                    writeJson(Map.of("draftId", draftId, "targetRef", incidentId)),
+                    now);
+        }
+
+        return new DraftCreationResult(buildDraftResponse(actor, draft, List.of(revision)), false);
+    }
+
     public ActionDraftResponse getDraft(AuthenticatedActor actor, UUID draftId) {
         identityAuthorizationService.requireRole(actor, ActorRole.DUTY_ADMIN);
         ActionDraftDO draft = actionDraftMapper.selectById(draftId);
@@ -192,10 +301,14 @@ public class ActionDraftService {
         if (revisions.isEmpty()) {
             throw BizException.notFound("草案修订记录不存在");
         }
-        NoticeDraftPayloadVO currentPayload =
-                readPayload(revisions.get(revisions.size() - 1).getPayload());
-        if (!hasAllCampusGrants(actor, currentPayload.campusIds())) {
-            throw BizException.notFound("草案不存在或不在当前管理校区范围内");
+        if (ACTION_SET_RISK_LEVEL.equals(draft.getActionType())) {
+            requireVisibleIncident(actor, draft.getTargetRef(), null);
+        } else {
+            NoticeDraftPayloadVO currentPayload =
+                    readNoticePayload(revisions.get(revisions.size() - 1).getPayload());
+            if (!hasAllCampusGrants(actor, currentPayload.campusIds())) {
+                throw BizException.notFound("草案不存在或不在当前管理校区范围内");
+            }
         }
         return buildDraftResponse(actor, draft, revisions);
     }
@@ -215,11 +328,21 @@ public class ActionDraftService {
         if (existingRevisions.isEmpty()) {
             throw BizException.notFound("草案修订记录不存在");
         }
-        NoticeDraftPayloadVO previousPayload =
-                readPayload(existingRevisions.get(existingRevisions.size() - 1).getPayload());
-        if (!hasAllCampusGrants(actor, previousPayload.campusIds())) {
-            throw BizException.notFound("草案不存在或不在当前管理校区范围内");
+
+        if (ACTION_SET_RISK_LEVEL.equals(draft.getActionType())) {
+            RiskIncidentTargetSnapshot incident =
+                    requireVisibleIncident(actor, draft.getTargetRef(), traceId);
+            if ("CLOSED".equals(incident.phase())) {
+                throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "事件已结案，无法继续修订定级草案");
+            }
+        } else {
+            NoticeDraftPayloadVO previousPayload =
+                    readNoticePayload(existingRevisions.get(existingRevisions.size() - 1).getPayload());
+            if (!hasAllCampusGrants(actor, previousPayload.campusIds())) {
+                throw BizException.notFound("草案不存在或不在当前管理校区范围内");
+            }
         }
+
         if (STATUS_EXECUTED.equals(draft.getStatus()) || STATUS_DISMISSED.equals(draft.getStatus())) {
             throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "草案已执行或已驳回，无法继续修订");
         }
@@ -229,23 +352,30 @@ public class ActionDraftService {
                     "草案修订版本冲突：当前最新版本为 " + draft.getCurrentRevisionNo());
         }
 
-        NoticeDraftPayloadVO normalized =
-                audienceResolver.normalizeAndValidatePayload(request.payload());
-        audienceResolver.requireExistingCampuses(normalized.campusIds());
-        requireAuthorizedCampusesWithAttempt(
-                actor,
-                normalized.campusIds(),
-                "REVISE_ACTION_DRAFT",
-                draft.getTargetRef(),
-                null,
-                traceId);
+        String serializedPayload;
+        if (ACTION_SET_RISK_LEVEL.equals(draft.getActionType())) {
+            RiskDecisionDraftPayloadVO normalized = normalizeAndValidateRiskPayload(request.payload());
+            serializedPayload = writeJson(normalized);
+        } else {
+            NoticeDraftPayloadVO normalized =
+                    audienceResolver.normalizeAndValidatePayload(convertNoticePayload(request.payload()));
+            audienceResolver.requireExistingCampuses(normalized.campusIds());
+            requireAuthorizedCampusesWithAttempt(
+                    actor,
+                    normalized.campusIds(),
+                    "REVISE_ACTION_DRAFT",
+                    draft.getTargetRef(),
+                    null,
+                    traceId);
+            serializedPayload = writeJson(normalized);
+        }
 
         int newRevisionNo = draft.getCurrentRevisionNo() + 1;
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         DraftRevisionDO revision = new DraftRevisionDO();
         revision.setDraftId(draftId);
         revision.setRevisionNo(newRevisionNo);
-        revision.setPayload(writeJson(normalized));
+        revision.setPayload(serializedPayload);
         revision.setEditorId(actor.accountId());
         revision.setEditReason(normalizeOptionalReason(request.editReason()));
         revision.setCreatedAt(now);
@@ -326,7 +456,13 @@ public class ActionDraftService {
         if (revision == null) {
             throw BizException.notFound("指定的草案修订版本不存在");
         }
-        NoticeDraftPayloadVO payload = readPayload(revision.getPayload());
+
+        if (ACTION_SET_RISK_LEVEL.equals(draft.getActionType())) {
+            return confirmRiskDraft(
+                    actor, draft, revision, request, normalizedKey, requestDigest, traceId);
+        }
+
+        NoticeDraftPayloadVO payload = readNoticePayload(revision.getPayload());
         requireAuthorizedCampusesWithAttempt(
                 actor,
                 payload.campusIds(),
@@ -383,6 +519,92 @@ public class ActionDraftService {
                         liveAudience.audienceDigest());
         ReviewedNoticeSnapshotVO snapshot = new ReviewedNoticeSnapshotVO(payload, liveAudience);
 
+        return persistConfirmation(
+                actor,
+                draft,
+                request,
+                reviewedDigest,
+                liveAudience.audienceDigest(),
+                writeJson(snapshot),
+                normalizedKey,
+                requestDigest);
+    }
+
+    private ConfirmationCreationResult confirmRiskDraft(
+            AuthenticatedActor actor,
+            ActionDraftDO draft,
+            DraftRevisionDO revision,
+            ConfirmActionDraftRequest request,
+            String normalizedKey,
+            String requestDigest,
+            String traceId) {
+        RiskIncidentTargetSnapshot incident =
+                requireVisibleIncident(actor, draft.getTargetRef(), traceId);
+        if ("CLOSED".equals(incident.phase())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "事件已结案，无法确认定级或调级草案");
+        }
+        if (!request.revisionNo().equals(draft.getCurrentRevisionNo())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    incident.campusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.STALE_CONFIRMATION);
+            throw BizException.conflict(
+                    ErrorCode.STALE_CONFIRMATION,
+                    "只能确认最新修订版本（当前版本 " + draft.getCurrentRevisionNo() + "）");
+        }
+        if (!request.expectedTargetVersion().equals(incident.version())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    incident.campusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.VERSION_CONFLICT);
+            throw BizException.conflict(
+                    ErrorCode.VERSION_CONFLICT,
+                    "事件版本已更新（当前版本 " + incident.version() + "），请刷新事件详情后再确认定级");
+        }
+
+        RiskDecisionDraftPayloadVO payload = readRiskPayload(revision.getPayload());
+        String reviewedDigest =
+                computeRiskReviewedDigest(
+                        draft.getTargetRef(), request.expectedTargetVersion(), payload);
+        ReviewedRiskSnapshotVO snapshot =
+                new ReviewedRiskSnapshotVO(
+                        payload,
+                        incident.incidentId(),
+                        incident.campusId(),
+                        incident.phase(),
+                        incident.currentRisk(),
+                        incident.version());
+
+        return persistConfirmation(
+                actor,
+                draft,
+                request,
+                reviewedDigest,
+                null,
+                writeJson(snapshot),
+                normalizedKey,
+                requestDigest);
+    }
+
+    private ConfirmationCreationResult persistConfirmation(
+            AuthenticatedActor actor,
+            ActionDraftDO draft,
+            ConfirmActionDraftRequest request,
+            String reviewedDigest,
+            String audienceDigest,
+            String snapshotJson,
+            String normalizedKey,
+            String requestDigest) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         UUID confirmationId = UUID.randomUUID();
 
@@ -392,16 +614,16 @@ public class ActionDraftService {
         confirmation.setActionType(draft.getActionType());
         confirmation.setTargetRef(draft.getTargetRef());
         confirmation.setExpectedTargetVersion(request.expectedTargetVersion());
-        confirmation.setDraftId(draftId);
+        confirmation.setDraftId(draft.getId());
         confirmation.setRevisionNo(request.revisionNo());
         confirmation.setSelectedItemIds("[]");
         confirmation.setReviewedDigest(reviewedDigest);
-        confirmation.setAudienceDigest(liveAudience.audienceDigest());
-        confirmation.setReviewedSnapshot(writeJson(snapshot));
+        confirmation.setAudienceDigest(audienceDigest);
+        confirmation.setReviewedSnapshot(snapshotJson);
         confirmation.setConfirmedAt(now);
         actionConfirmationMapper.insertConfirmation(confirmation);
 
-        actionDraftMapper.updateStatus(draftId, STATUS_CONFIRMED, now);
+        actionDraftMapper.updateStatus(draft.getId(), STATUS_CONFIRMED, now);
         draft.setStatus(STATUS_CONFIRMED);
 
         if (normalizedKey != null) {
@@ -412,7 +634,7 @@ public class ActionDraftService {
                     requestDigest,
                     null,
                     confirmationId,
-                    writeJson(Map.of("confirmationId", confirmationId, "draftId", draftId)),
+                    writeJson(Map.of("confirmationId", confirmationId, "draftId", draft.getId())),
                     now);
         }
 
@@ -427,9 +649,15 @@ public class ActionDraftService {
         if (confirmation == null) {
             throw BizException.notFound("确认凭据不存在");
         }
-        ReviewedNoticeSnapshotVO snapshot = readSnapshot(confirmation.getReviewedSnapshot());
         boolean isOwner = confirmation.getActorId().equals(actor.accountId());
-        boolean hasScope = hasAllCampusGrants(actor, snapshot.payload().campusIds());
+        boolean hasScope;
+        if (ACTION_SET_RISK_LEVEL.equals(confirmation.getActionType())) {
+            ReviewedRiskSnapshotVO snapshot = readRiskSnapshot(confirmation.getReviewedSnapshot());
+            hasScope = actor.hasCampusGrant(snapshot.incidentCampusId());
+        } else {
+            ReviewedNoticeSnapshotVO snapshot = readNoticeSnapshot(confirmation.getReviewedSnapshot());
+            hasScope = hasAllCampusGrants(actor, snapshot.payload().campusIds());
+        }
         if (!isOwner && !hasScope) {
             throw BizException.notFound("确认凭据不存在或不在当前管理校区范围内");
         }
@@ -438,7 +666,7 @@ public class ActionDraftService {
     }
 
     /**
-     * Locks an action confirmation row FOR UPDATE for atomic domain execution (e.g., notice publish).
+     * Locks an action confirmation row FOR UPDATE for atomic notice delivery execution.
      */
     public Optional<ConfirmationExecutionContext> lockConfirmationForExecution(UUID confirmationId) {
         ActionConfirmationDO confirmation =
@@ -450,7 +678,10 @@ public class ActionDraftService {
         if (draft == null) {
             return Optional.empty();
         }
-        ReviewedNoticeSnapshotVO snapshot = readSnapshot(confirmation.getReviewedSnapshot());
+        if (!NoticeAudienceResolver.ACTION_PUBLISH_NOTICE.equals(confirmation.getActionType())) {
+            return Optional.empty();
+        }
+        ReviewedNoticeSnapshotVO snapshot = readNoticeSnapshot(confirmation.getReviewedSnapshot());
         return Optional.of(
                 new ConfirmationExecutionContext(
                         confirmation.getId(),
@@ -468,12 +699,48 @@ public class ActionDraftService {
                         confirmation.getConfirmedAt()));
     }
 
+    /**
+     * Locks an action confirmation row FOR UPDATE for atomic risk decision execution.
+     */
+    public Optional<RiskConfirmationExecutionContext> lockRiskConfirmationForExecution(
+            UUID confirmationId) {
+        ActionConfirmationDO confirmation =
+                actionConfirmationMapper.selectByIdForUpdate(confirmationId);
+        if (confirmation == null) {
+            return Optional.empty();
+        }
+        ActionDraftDO draft = actionDraftMapper.selectById(confirmation.getDraftId());
+        if (draft == null) {
+            return Optional.empty();
+        }
+        if (!ACTION_SET_RISK_LEVEL.equals(confirmation.getActionType())) {
+            throw BizException.conflict(
+                    ErrorCode.STALE_CONFIRMATION, "确认凭据动作类型不匹配（仅接受 SET_RISK_LEVEL 凭据）");
+        }
+        ReviewedRiskSnapshotVO snapshot = readRiskSnapshot(confirmation.getReviewedSnapshot());
+        return Optional.of(
+                new RiskConfirmationExecutionContext(
+                        confirmation.getId(),
+                        confirmation.getActorId(),
+                        confirmation.getActionType(),
+                        confirmation.getTargetRef(),
+                        confirmation.getExpectedTargetVersion(),
+                        confirmation.getDraftId(),
+                        confirmation.getRevisionNo(),
+                        draft.getCurrentRevisionNo(),
+                        draft.getStatus(),
+                        confirmation.getReviewedDigest(),
+                        snapshot,
+                        confirmation.getConfirmedAt()));
+    }
+
     public void markDraftExecuted(UUID draftId, Instant executedAt) {
         actionDraftMapper.updateStatus(draftId, STATUS_EXECUTED, executedAt);
     }
 
     private ActionDraftResponse buildDraftResponse(
             AuthenticatedActor actor, ActionDraftDO draft, List<DraftRevisionDO> revisions) {
+        boolean isRisk = ACTION_SET_RISK_LEVEL.equals(draft.getActionType());
         List<DraftRevisionVO> revisionVos =
                 revisions.stream()
                         .map(
@@ -483,11 +750,13 @@ public class ActionDraftService {
                                                 r.getEditorId(),
                                                 r.getEditReason(),
                                                 formatUtc(r.getCreatedAt()),
-                                                readPayload(r.getPayload())))
+                                                isRisk
+                                                        ? readRiskPayload(r.getPayload())
+                                                        : readNoticePayload(r.getPayload())))
                         .toList();
-        NoticeDraftPayloadVO currentPayload =
-                revisionVos.get(revisionVos.size() - 1).payload();
-        AudiencePreviewVO preview = audienceResolver.resolvePreview(currentPayload);
+        Object currentPayload = revisionVos.get(revisionVos.size() - 1).payload();
+        AudiencePreviewVO preview =
+                isRisk ? null : audienceResolver.resolvePreview((NoticeDraftPayloadVO) currentPayload);
 
         ActionConfirmationDO latestConf =
                 actionConfirmationMapper.selectLatestByDraftId(draft.getId());
@@ -512,10 +781,14 @@ public class ActionDraftService {
 
     private ActionConfirmationResponse buildConfirmationResponse(
             AuthenticatedActor actor, ActionConfirmationDO confirmation, ActionDraftDO draft) {
-        ReviewedNoticeSnapshotVO snapshot = readSnapshot(confirmation.getReviewedSnapshot());
+        boolean isRisk = ACTION_SET_RISK_LEVEL.equals(confirmation.getActionType());
+        Object snapshotObj =
+                isRisk
+                        ? readRiskSnapshot(confirmation.getReviewedSnapshot())
+                        : readNoticeSnapshot(confirmation.getReviewedSnapshot());
+
         Optional<CommandReceiptRecord> receiptOpt =
                 commandReceiptService.findByConfirmationId(confirmation.getId());
-
         if (receiptOpt.isPresent()) {
             CommandReceiptRecord receipt = receiptOpt.get();
             CommandReceiptSummaryVO receiptVo =
@@ -540,28 +813,55 @@ public class ActionDraftService {
                     formatUtc(confirmation.getConfirmedAt()),
                     CONF_EXECUTED,
                     List.of(),
-                    snapshot,
+                    snapshotObj,
                     receiptVo);
         }
 
         List<String> staleReasons = new ArrayList<>();
-        if (!hasAllCampusGrants(actor, snapshot.payload().campusIds())) {
-            staleReasons.add("CAMPUS_GRANT_REVOKED");
-        }
-        if (draft != null) {
-            if (!confirmation.getRevisionNo().equals(draft.getCurrentRevisionNo())) {
-                staleReasons.add("DRAFT_SUPERSEDED");
+        if (isRisk) {
+            ReviewedRiskSnapshotVO riskSnap = (ReviewedRiskSnapshotVO) snapshotObj;
+            if (!actor.hasCampusGrant(riskSnap.incidentCampusId())) {
+                staleReasons.add("CAMPUS_GRANT_REVOKED");
             }
-            if (STATUS_EXECUTED.equals(draft.getStatus())) {
-                staleReasons.add("TARGET_ALREADY_EXISTS");
+            if (draft != null) {
+                if (!confirmation.getRevisionNo().equals(draft.getCurrentRevisionNo())) {
+                    staleReasons.add("DRAFT_SUPERSEDED");
+                }
+                if (STATUS_EXECUTED.equals(draft.getStatus())) {
+                    staleReasons.add("TARGET_ALREADY_EXECUTED");
+                }
+                if (STATUS_DISMISSED.equals(draft.getStatus())) {
+                    staleReasons.add("DRAFT_DISMISSED");
+                }
             }
-            if (STATUS_DISMISSED.equals(draft.getStatus())) {
-                staleReasons.add("DRAFT_DISMISSED");
+            RiskTargetLookupPort lookup = riskTargetLookupProvider.getIfAvailable();
+            Optional<RiskIncidentTargetSnapshot> liveOpt =
+                    lookup == null ? Optional.empty() : lookup.findIncidentTarget(confirmation.getTargetRef());
+            if (liveOpt.isEmpty() || "CLOSED".equals(liveOpt.get().phase())) {
+                staleReasons.add("INCIDENT_CLOSED");
+            } else if (liveOpt.get().version() != confirmation.getExpectedTargetVersion()) {
+                staleReasons.add("TARGET_VERSION_CHANGED");
             }
-        }
-        AudiencePreviewVO liveAudience = audienceResolver.resolvePreview(snapshot.payload());
-        if (!liveAudience.audienceDigest().equals(confirmation.getAudienceDigest())) {
-            staleReasons.add("AUDIENCE_CHANGED");
+        } else {
+            ReviewedNoticeSnapshotVO noticeSnap = (ReviewedNoticeSnapshotVO) snapshotObj;
+            if (!hasAllCampusGrants(actor, noticeSnap.payload().campusIds())) {
+                staleReasons.add("CAMPUS_GRANT_REVOKED");
+            }
+            if (draft != null) {
+                if (!confirmation.getRevisionNo().equals(draft.getCurrentRevisionNo())) {
+                    staleReasons.add("DRAFT_SUPERSEDED");
+                }
+                if (STATUS_EXECUTED.equals(draft.getStatus())) {
+                    staleReasons.add("TARGET_ALREADY_EXISTS");
+                }
+                if (STATUS_DISMISSED.equals(draft.getStatus())) {
+                    staleReasons.add("DRAFT_DISMISSED");
+                }
+            }
+            AudiencePreviewVO liveAudience = audienceResolver.resolvePreview(noticeSnap.payload());
+            if (!liveAudience.audienceDigest().equals(confirmation.getAudienceDigest())) {
+                staleReasons.add("AUDIENCE_CHANGED");
+            }
         }
 
         String status = staleReasons.isEmpty() ? CONF_PENDING : CONF_STALE;
@@ -578,8 +878,104 @@ public class ActionDraftService {
                 formatUtc(confirmation.getConfirmedAt()),
                 status,
                 List.copyOf(staleReasons),
-                snapshot,
+                snapshotObj,
                 null);
+    }
+
+    private RiskIncidentTargetSnapshot requireVisibleIncident(
+            AuthenticatedActor actor, UUID incidentId, String traceId) {
+        RiskTargetLookupPort lookup = riskTargetLookupProvider.getIfAvailable();
+        Optional<RiskIncidentTargetSnapshot> incidentOpt =
+                lookup == null ? Optional.empty() : lookup.findIncidentTarget(incidentId);
+        if (incidentOpt.isEmpty() || !actor.hasCampusGrant(incidentOpt.get().campusId())) {
+            if (traceId != null) {
+                auditTrailService.recordAttempt(
+                        traceId,
+                        actor.accountId(),
+                        incidentOpt.map(RiskIncidentTargetSnapshot::campusId).orElse(null),
+                        "ACCESS_RISK_DRAFT_TARGET",
+                        incidentId,
+                        null,
+                        "REJECTED",
+                        ErrorCode.NOT_FOUND);
+            }
+            throw BizException.notFound("事件不存在或不在当前管理校区范围内");
+        }
+        return incidentOpt.get();
+    }
+
+    private RiskDecisionDraftPayloadVO normalizeAndValidateRiskPayload(JsonNode payloadNode) {
+        if (payloadNode == null || payloadNode.isNull() || !payloadNode.isObject()) {
+            throw BizException.validationError("SET_RISK_LEVEL 的 payload 必须为 JSON 对象");
+        }
+        RiskDecisionDraftPayloadVO raw;
+        try {
+            raw = objectMapper.treeToValue(payloadNode, RiskDecisionDraftPayloadVO.class);
+        } catch (Exception ex) {
+            throw BizException.validationError("SET_RISK_LEVEL 的 payload 格式无效");
+        }
+        String newRisk = raw.newRisk() == null ? "" : raw.newRisk().trim().toUpperCase(Locale.ROOT);
+        if (!VALID_RISK_LEVELS.contains(newRisk)) {
+            throw BizException.validationError("newRisk 必须为 LOW、MEDIUM 或 HIGH");
+        }
+        String facts = raw.facts() == null ? "" : raw.facts().trim();
+        if (facts.isEmpty() || facts.length() > 2000) {
+            throw BizException.validationError("现场核实事实 facts 长度必须为 1–2000 字符");
+        }
+        String reason = raw.reason() == null ? "" : raw.reason().trim();
+        if (reason.isEmpty() || reason.length() > 1000) {
+            throw BizException.validationError("定级或调级理由 reason 长度必须为 1–1000 字符");
+        }
+        List<RiskBasisRefVO> normalizedBasis = new ArrayList<>();
+        if (raw.basisRefs() != null) {
+            if (raw.basisRefs().size() > 20) {
+                throw BizException.validationError("条款依据 basisRefs 最多包含 20 项");
+            }
+            for (RiskBasisRefVO item : raw.basisRefs()) {
+                if (item == null) {
+                    continue;
+                }
+                String note = trimToNull(item.note());
+                if (note != null && note.length() > 300) {
+                    throw BizException.validationError("依据说明 note 长度不能超过 300 字符");
+                }
+                normalizedBasis.add(
+                        new RiskBasisRefVO(
+                                item.clauseVersionId(),
+                                trimToNull(item.clauseKey()),
+                                trimToNull(item.locator()),
+                                trimToNull(item.edition()),
+                                trimToNull(item.sourceTitle()),
+                                note));
+            }
+        }
+        return new RiskDecisionDraftPayloadVO(
+                newRisk, facts, List.copyOf(normalizedBasis), reason);
+    }
+
+    private NoticeDraftPayloadVO convertNoticePayload(JsonNode payloadNode) {
+        if (payloadNode == null || payloadNode.isNull() || !payloadNode.isObject()) {
+            throw BizException.validationError("PUBLISH_NOTICE 的 payload 必须为 JSON 对象");
+        }
+        try {
+            return objectMapper.treeToValue(payloadNode, NoticeDraftPayloadVO.class);
+        } catch (Exception ex) {
+            throw BizException.validationError("PUBLISH_NOTICE 的 payload 格式无效");
+        }
+    }
+
+    private String computeRiskReviewedDigest(
+            UUID incidentId, long expectedTargetVersion, RiskDecisionDraftPayloadVO payload) {
+        String canonical =
+                "REVIEW_RISK:v1|"
+                        + ACTION_SET_RISK_LEVEL
+                        + "|"
+                        + incidentId
+                        + "|"
+                        + expectedTargetVersion
+                        + "|"
+                        + writeJson(payload);
+        return TokenDigester.sha256Hex(canonical);
     }
 
     private void requireAuthorizedCampusesWithAttempt(
@@ -615,8 +1011,10 @@ public class ActionDraftService {
 
     private static String normalizeActionType(String raw) {
         String normalized = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
-        if (!NoticeAudienceResolver.ACTION_PUBLISH_NOTICE.equals(normalized)) {
-            throw BizException.validationError("S02 仅支持 actionType = PUBLISH_NOTICE");
+        if (!NoticeAudienceResolver.ACTION_PUBLISH_NOTICE.equals(normalized)
+                && !ACTION_SET_RISK_LEVEL.equals(normalized)) {
+            throw BizException.validationError(
+                    "当前仅支持 actionType = PUBLISH_NOTICE 或 SET_RISK_LEVEL");
         }
         return normalized;
     }
@@ -643,11 +1041,21 @@ public class ActionDraftService {
         return trimmed;
     }
 
+    private static String trimToNull(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private String computeDraftRequestDigest(
-            String actionType, NoticeDraftPayloadVO payload, String editReason) {
+            String actionType, UUID targetRef, Object payload, String editReason) {
         String canonical =
                 "DRAFT:v1|"
                         + actionType
+                        + "|"
+                        + (targetRef == null ? "" : targetRef)
                         + "|"
                         + writeJson(payload)
                         + "|"
@@ -667,19 +1075,35 @@ public class ActionDraftService {
         }
     }
 
-    private NoticeDraftPayloadVO readPayload(String json) {
+    private NoticeDraftPayloadVO readNoticePayload(String json) {
         try {
             return objectMapper.readValue(json, NoticeDraftPayloadVO.class);
         } catch (Exception ex) {
-            throw new IllegalStateException("Failed to deserialize draft payload", ex);
+            throw new IllegalStateException("Failed to deserialize notice draft payload", ex);
         }
     }
 
-    private ReviewedNoticeSnapshotVO readSnapshot(String json) {
+    private RiskDecisionDraftPayloadVO readRiskPayload(String json) {
+        try {
+            return objectMapper.readValue(json, RiskDecisionDraftPayloadVO.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to deserialize risk draft payload", ex);
+        }
+    }
+
+    private ReviewedNoticeSnapshotVO readNoticeSnapshot(String json) {
         try {
             return objectMapper.readValue(json, ReviewedNoticeSnapshotVO.class);
         } catch (Exception ex) {
-            throw new IllegalStateException("Failed to deserialize reviewed snapshot", ex);
+            throw new IllegalStateException("Failed to deserialize notice snapshot", ex);
+        }
+    }
+
+    private ReviewedRiskSnapshotVO readRiskSnapshot(String json) {
+        try {
+            return objectMapper.readValue(json, ReviewedRiskSnapshotVO.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to deserialize risk snapshot", ex);
         }
     }
 

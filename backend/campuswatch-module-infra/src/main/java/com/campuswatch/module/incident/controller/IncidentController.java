@@ -1,0 +1,81 @@
+package com.campuswatch.module.incident.controller;
+
+import com.campuswatch.framework.common.security.AuthenticatedActor;
+import com.campuswatch.framework.web.security.CurrentActor;
+import com.campuswatch.framework.web.trace.TraceIdFilter;
+import com.campuswatch.module.incident.controller.vo.ExecuteRiskDecisionRequest;
+import com.campuswatch.module.incident.controller.vo.ExecuteRiskDecisionResponse;
+import com.campuswatch.module.incident.controller.vo.IncidentDetailResponse;
+import com.campuswatch.module.incident.controller.vo.IncidentListResponse;
+import com.campuswatch.module.incident.controller.vo.UpdatePrimaryWarningRequest;
+import com.campuswatch.module.incident.service.IncidentService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/incidents")
+public class IncidentController {
+
+    private final IncidentService incidentService;
+
+    public IncidentController(IncidentService incidentService) {
+        this.incidentService = incidentService;
+    }
+
+    @GetMapping
+    public IncidentListResponse listIncidents(
+            @CurrentActor AuthenticatedActor actor,
+            @RequestParam(required = false) UUID campusId,
+            @RequestParam(required = false) String phase,
+            @RequestParam(required = false) String riskLevel,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return incidentService.listIncidents(actor, campusId, phase, riskLevel, page, size);
+    }
+
+    @GetMapping("/{incidentId}")
+    public IncidentDetailResponse getIncidentDetail(
+            @CurrentActor AuthenticatedActor actor, @PathVariable UUID incidentId) {
+        return incidentService.getIncidentDetail(actor, incidentId);
+    }
+
+    @PutMapping("/{incidentId}/primary-warning")
+    public IncidentDetailResponse updatePrimaryWarning(
+            @CurrentActor AuthenticatedActor actor,
+            @PathVariable UUID incidentId,
+            @Valid @RequestBody UpdatePrimaryWarningRequest request,
+            HttpServletRequest httpRequest) {
+        return incidentService.updatePrimaryWarning(
+                actor, incidentId, request, TraceIdFilter.resolveTraceId(httpRequest));
+    }
+
+    @PostMapping("/{incidentId}/risk-decisions")
+    public ResponseEntity<ExecuteRiskDecisionResponse> executeRiskDecision(
+            @CurrentActor AuthenticatedActor actor,
+            @PathVariable UUID incidentId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ExecuteRiskDecisionRequest request,
+            HttpServletRequest httpRequest) {
+        ExecuteRiskDecisionResponse response =
+                incidentService.executeRiskDecision(
+                        actor,
+                        incidentId,
+                        request,
+                        idempotencyKey,
+                        TraceIdFilter.resolveTraceId(httpRequest));
+        HttpStatus status = response.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(response);
+    }
+}

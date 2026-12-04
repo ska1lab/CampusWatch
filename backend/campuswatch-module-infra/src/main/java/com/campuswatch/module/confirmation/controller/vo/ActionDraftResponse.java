@@ -13,7 +13,7 @@ public record ActionDraftResponse(
         UUID authorId,
         String createdAt,
         String updatedAt,
-        NoticeDraftPayloadVO currentPayload,
+        Object currentPayload,
         List<DraftRevisionVO> revisions,
         AudiencePreviewVO audiencePreview,
         ActionConfirmationResponse latestConfirmation) {}
