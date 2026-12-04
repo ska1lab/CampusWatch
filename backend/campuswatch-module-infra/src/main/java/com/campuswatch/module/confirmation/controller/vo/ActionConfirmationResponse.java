@@ -16,5 +16,5 @@ public record ActionConfirmationResponse(
         String confirmedAt,
         String status,
         List<String> staleReasons,
-        ReviewedNoticeSnapshotVO reviewedSnapshot,
+        Object reviewedSnapshot,
         CommandReceiptSummaryVO receipt) {}

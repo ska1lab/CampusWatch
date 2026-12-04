@@ -45,6 +45,40 @@ public class AuditTrailService {
             UUID confirmationId,
             String visibility,
             String detailsJson) {
+        recordFact(
+                domain,
+                sourceId,
+                sourceVersion,
+                ordinal,
+                kind,
+                campusId,
+                actorId,
+                occurredAt,
+                fromState,
+                toState,
+                null,
+                null,
+                confirmationId,
+                visibility,
+                detailsJson);
+    }
+
+    public void recordFact(
+            String domain,
+            UUID sourceId,
+            long sourceVersion,
+            int ordinal,
+            String kind,
+            UUID campusId,
+            UUID actorId,
+            Instant occurredAt,
+            String fromState,
+            String toState,
+            UUID incidentId,
+            UUID taskId,
+            UUID confirmationId,
+            String visibility,
+            String detailsJson) {
         AuditFactDO fact = new AuditFactDO();
         fact.setId(UUID.randomUUID());
         fact.setDomain(domain);
@@ -57,6 +91,8 @@ public class AuditTrailService {
         fact.setOccurredAt(occurredAt);
         fact.setFromState(fromState);
         fact.setToState(toState);
+        fact.setIncidentId(incidentId);
+        fact.setTaskId(taskId);
         fact.setConfirmationId(confirmationId);
         fact.setVisibility(visibility == null ? "ADMIN" : visibility);
         fact.setDetails(detailsJson == null ? "{}" : detailsJson);
