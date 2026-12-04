@@ -67,3 +67,8 @@
 - 现象：执行 `pnpm build:h5` 后再运行 `pnpm type-check`，`tabbar/config.ts` 报 `pages/index/index` 不可赋值给 `_LocationUrl`。
 - 根因：`vite-plugin-uni-pages` 将 tabBar 页面移入 `SwitchTabOptions` 并从 `_LocationUrl` 剔除，而 `tabbar/types.ts` 仅引用了 `_LocationUrl`。
 - 预防：`tabbar/types.ts` 的 `TabBarPagePath` 显式并入 tabBar 页面字面量，保证构建前后 `vue-tsc` 均通过。
+
+### 2026-12-04 | backend：operation_attempt.outcome 仅允许 SUCCEEDED/REJECTED/FAILED 枚举值
+- 现象：集成测试中非管理员调用受限接口时返回 500 而非预期的 403。
+- 根因：在记录拒绝尝试时向 `auditTrailService.recordAttempt` 传入了 `DENIED`，违反了 V3 迁移中 `operation_attempt.outcome` 的 `CHECK (outcome IN ('SUCCEEDED', 'REJECTED', 'FAILED'))` 约束。
+- 预防：鉴权拒绝与业务冲突尝试统一写入 `REJECTED`，系统/外部调用异常写入 `FAILED`，并在 PostgreSQL 集成测试中覆盖 403/409 分支。
