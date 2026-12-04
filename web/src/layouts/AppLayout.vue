@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   ActivityIcon,
   BellRingIcon,
+  BookOpenIcon,
   LogInIcon,
   LogOutIcon,
   MenuIcon,
@@ -46,6 +47,12 @@ const navItems: NavItem[] = [
     to: '/notices',
     label: '预警与通知',
     icon: BellRingIcon,
+  },
+  {
+    name: 'knowledge',
+    to: '/knowledge',
+    label: '公开知识库',
+    icon: BookOpenIcon,
   },
   {
     name: 'environment',
