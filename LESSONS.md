@@ -37,3 +37,13 @@
 - 现象是同一复盘稿的生成与读取使用了两种资源名，撤销任务也未明确其确认凭据能否豁免必办事项。
 - 根因是逐行列出了接口和表，却没有把同一业务资源的全部动作与执行回执放在一起核对。
 - 预防措施是按资源核对各 Method 的路径，再逐项对照受控动作、确认类型、写入对象与唯一回执。
+
+### 2026-12-04 | backend：@WebMvcTest 导入自定义安全过滤器时的条件装配时序
+- 现象：`@WebMvcTest` 中 `BearerSessionFilter` 未注册，导致 `@CurrentActor` 报 401 或无法解析参数。
+- 根因：切面测试不自动加载自定义 `AutoConfiguration`，且 `@Import` 时 `@ConditionalOnBean` 先于 `@MockitoBean` 注册完成评估。
+- 预防：在过滤器装配中使用 `ObjectProvider<SessionAuthenticator>` 延迟解析，并在控制器切面测试显式 `@Import(WebFrameworkAutoConfiguration.class)`。
+
+### 2026-12-04 | mobile：wot-design-uni 根入口导入触发第三方源码 TS2322 报错
+- 现象：`pnpm type-check` 报 `wot-design-uni/components/composables/useUpload.ts` 中 `ChooseFile` 类型不兼容。
+- 根因：从 `wot-design-uni` 根 barrel 导入 `useToast` 会拉入未编译的 `.ts` 源码，`skipLibCheck` 无法跳过。
+- 预防：按子路径导入（如 `wot-design-uni/components/wd-toast`），避免直接从 `wot-design-uni` 根入口引入 hooks。
