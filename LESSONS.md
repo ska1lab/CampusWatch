@@ -47,3 +47,13 @@
 - 现象：`pnpm type-check` 报 `wot-design-uni/components/composables/useUpload.ts` 中 `ChooseFile` 类型不兼容。
 - 根因：从 `wot-design-uni` 根 barrel 导入 `useToast` 会拉入未编译的 `.ts` 源码，`skipLibCheck` 无法跳过。
 - 预防：按子路径导入（如 `wot-design-uni/components/wd-toast`），避免直接从 `wot-design-uni` 根入口引入 hooks。
+
+### 2026-12-04 | backend：Java Instant 纳秒精度与 PostgreSQL TIMESTAMPTZ 微秒精度差异
+- 现象：写操作返回的 ISO-8601 时间戳（如 `.712259100Z`）与随后从 PostgreSQL 读回的值（`.712259Z`）不一致。
+- 根因：Windows 上 Java 21 `Clock.instant()` 含纳秒，而 PostgreSQL `TIMESTAMPTZ` 仅保留微秒精度。
+- 预防：落库并返回客户端的业务时间戳统一执行 `clock.instant().truncatedTo(ChronoUnit.MICROS)`。
+
+### 2026-12-04 | backend：ArchUnit 对 assistance 包的 *Mapper 拦截规则
+- 现象：将草案与确认服务放入 `com.campuswatch.module.assistance` 时，`ArchitectureGuardTest` 对 `ObjectMapper` 与 MyBatis `@Mapper` 报错。
+- 根因：`ASSISTANCE_MUST_NOT_DIRECTLY_ACCESS_BUSINESS_DAL` 将 `assistance` 严格保留给 S06 Agent 编排并禁止依赖包外任何 `*Mapper` 类。
+- 预防：跨切片通用的人工草案与确认域放在 `com.campuswatch.module.confirmation`，`assistance` 仅留作后续 Agent 编排并经服务层调用。
