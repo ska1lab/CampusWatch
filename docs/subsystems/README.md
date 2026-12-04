@@ -11,6 +11,7 @@
 | Backend Modular Monolith | Spring Boot 4 + Spring AI 2 + MyBatis-Plus 轻量级多模块后端骨架（BOM / Framework / Infra / Server） | `backend/` | 运行中 | [pom.xml](../../backend/pom.xml) · [WebCorsConfig.java](../../backend/campuswatch-framework/campuswatch-spring-boot-starter-web/src/main/java/com/campuswatch/framework/web/config/WebCorsConfig.java) · [BackendApplication.java](../../backend/campuswatch-server/src/main/java/com/campuswatch/server/BackendApplication.java) |
 | Web Scaffold | Vue 3 + TypeScript + Pinia + Vue Router + Tailwind CSS v4 + shadcn-vue + Axios 前端应用壳与统一请求层 | `web/` | 运行中 | [main.ts](../../web/src/main.ts) · [AppLayout.vue](../../web/src/layouts/AppLayout.vue) · [http.ts](../../web/src/api/http.ts) · [package.json](../../web/package.json) |
 | Mobile Scaffold | uni-app（`unibest` + Vue 3 + Vite + TypeScript + Pinia + UnoCSS + `wot-design-uni`）移动端应用 | `mobile/` | 运行中 | [main.ts](../../mobile/src/main.ts) · [package.json](../../mobile/package.json) |
+| Quality Gates & Test Infra | CI pgvector 集成测试底座、ArchUnit 分层守护、三端纯 TS SSE 解析器及属性测试、文件安全校验与并发/耗时测试助手 | `.github/workflows/ci.yml`、`backend/`、`web/`、`mobile/` | 运行中 | [quality-gates.md](./quality-gates.md) · [ArchitectureRules.java](../../backend/campuswatch-server/src/test/java/com/campuswatch/server/architecture/ArchitectureRules.java) · [FileSecurityValidator.java](../../backend/campuswatch-framework/campuswatch-common/src/main/java/com/campuswatch/framework/common/file/FileSecurityValidator.java) · [sse-parser.ts](../../mobile/src/api/sse-parser.ts) |
 
 ## 新增子系统时
 

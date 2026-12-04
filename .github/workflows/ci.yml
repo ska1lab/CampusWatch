@@ -30,7 +30,46 @@ jobs:
       - name: Run deterministic unit tests
         run: |
           chmod +x mvnw
-          ./mvnw -B test -DexcludedGroups=llm-eval
+          ./mvnw -B test -DexcludedGroups=llm-eval,integration
+
+  backend-integration:
+    name: Backend Integration (PostgreSQL + pgvector)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: campuswatch
+          POSTGRES_USER: campuswatch
+          POSTGRES_PASSWORD: campuswatch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U campuswatch -d campuswatch"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run PostgreSQL/pgvector integration tests
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/campuswatch
+          SPRING_DATASOURCE_USERNAME: campuswatch
+          SPRING_DATASOURCE_PASSWORD: campuswatch
+        run: |
+          chmod +x mvnw
+          ./mvnw -B test -Dgroups=integration
 
   web:
     name: Web (Vue 3)
@@ -94,6 +133,9 @@ jobs:
 
       - name: Type check
         run: pnpm type-check
+
+      - name: Unit tests
+        run: pnpm test:run
 
       - name: Build H5
         run: pnpm build:h5
