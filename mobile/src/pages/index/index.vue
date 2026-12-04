@@ -72,7 +72,13 @@ async function handleLogout() {
   toast.info('会话已注销')
 }
 
-function handleEntryClick(label: string) {
+function handleEntryClick(label: string, code?: string, path?: string) {
+  if (code === 'MOBILE_INBOX' || path === '/pages/inbox/index') {
+    uni.navigateTo({
+      url: '/pages/inbox/index',
+    })
+    return
+  }
   toast.info(`${label}入口已按当前角色开放（业务流程将在后续切片接入）`)
 }
 
@@ -207,7 +213,7 @@ onMounted(() => {
               :label="entry.path"
               is-link
               clickable
-              @click="handleEntryClick(entry.label)"
+              @click="handleEntryClick(entry.label, entry.code, entry.path)"
             />
           </wd-cell-group>
         </view>
@@ -255,7 +261,7 @@ onMounted(() => {
               :label="entry.path"
               is-link
               clickable
-              @click="handleEntryClick(entry.label)"
+              @click="handleEntryClick(entry.label, entry.code, entry.path)"
             />
           </wd-cell-group>
         </view>
