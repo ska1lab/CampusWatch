@@ -9,6 +9,7 @@ export interface StreamSseRequestOptions {
   headers?: Record<string, string>
   signal?: AbortSignal
   fetchImpl?: typeof fetch
+  onResponseHeaders?: (headers: Headers) => void
   onEvent: (event: SseEvent) => void
 }
 
@@ -59,6 +60,8 @@ export async function streamSsePost(options: StreamSseRequestOptions): Promise<S
       traceId,
     })
   }
+
+  options.onResponseHeaders?.(response.headers)
 
   if (!response.body) {
     throw new ApiError('Response body stream is unavailable')

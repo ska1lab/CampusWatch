@@ -132,6 +132,12 @@ function openClause(clauseVersionId: string) {
   })
 }
 
+function openQaAssistant() {
+  uni.navigateTo({
+    url: '/pages/knowledge/qa',
+  })
+}
+
 function goHome() {
   uni.switchTab({
     url: '/pages/index/index',
@@ -190,6 +196,26 @@ onShow(() => {
         <view class="text-xs text-slate-500">
           仅返回适用于所选校区且已审核启用（ACTIVE）的现行预案条款。
         </view>
+      </wd-card>
+
+      <!-- 带来源制度问答入口（S05） -->
+      <wd-card custom-class="!mx-0 !mb-4">
+        <template #title>
+          <view class="flex items-center justify-between">
+            <text class="text-sm font-bold text-slate-900">带来源制度问答（SSE / JSON 双模式）</text>
+            <wd-tag type="success" round>
+              S05
+            </wd-tag>
+          </view>
+        </template>
+        <view class="mb-2 text-xs text-slate-600">
+          按现行有效条款生成逐项带引用的回答，缺校区时追问必要事实，条款冲突时并列展示来源，并支持断流查回。
+        </view>
+        <template #footer>
+          <wd-button block type="success" @click="openQaAssistant">
+            打开带来源制度问答 →
+          </wd-button>
+        </template>
       </wd-card>
 
       <!-- 条款搜索 -->

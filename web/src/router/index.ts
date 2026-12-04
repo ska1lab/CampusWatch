@@ -37,6 +37,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '公开知识库' },
       },
       {
+        path: 'qa',
+        name: 'qa',
+        component: () => import('@/views/QaView.vue'),
+        meta: { title: '可追溯制度问答' },
+      },
+      {
         path: 'environment',
         name: 'environment',
         component: () => import('@/views/EnvironmentView.vue'),
