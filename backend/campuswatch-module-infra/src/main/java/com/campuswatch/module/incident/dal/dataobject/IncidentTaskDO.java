@@ -14,8 +14,10 @@ public class IncidentTaskDO {
     private Instant dispatchedAt;
     private UUID dispatchedBy;
     private Long version;
+    private Long assignmentVersion;
     private String sourceDraftItemId;
     private UUID dispatchConfirmationId;
+    private UUID lastReassignedConfirmationId;
     private UUID cancelConfirmationId;
     private UUID replacesTaskId;
     private Instant updatedAt;
@@ -100,6 +102,14 @@ public class IncidentTaskDO {
         this.version = version;
     }
 
+    public Long getAssignmentVersion() {
+        return assignmentVersion;
+    }
+
+    public void setAssignmentVersion(Long assignmentVersion) {
+        this.assignmentVersion = assignmentVersion;
+    }
+
     public String getSourceDraftItemId() {
         return sourceDraftItemId;
     }
@@ -114,6 +124,14 @@ public class IncidentTaskDO {
 
     public void setDispatchConfirmationId(UUID dispatchConfirmationId) {
         this.dispatchConfirmationId = dispatchConfirmationId;
+    }
+
+    public UUID getLastReassignedConfirmationId() {
+        return lastReassignedConfirmationId;
+    }
+
+    public void setLastReassignedConfirmationId(UUID lastReassignedConfirmationId) {
+        this.lastReassignedConfirmationId = lastReassignedConfirmationId;
     }
 
     public UUID getCancelConfirmationId() {

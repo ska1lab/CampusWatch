@@ -1,4 +1,5 @@
 import { http } from '@/api/http'
+import type { TaskFeedback } from '@/api/closure'
 import { streamSsePost } from '@/api/sse'
 import type { SseEvent } from '@/api/sse-parser'
 
@@ -9,7 +10,13 @@ export type AssistantRunMode =
   | 'DRAFT_TASKS'
   | 'REPORT_FOLLOW_UP'
 export type AssistantRunStatus = 'COMPLETED' | 'NEEDS_CLARIFICATION' | 'FAILED'
-export type DraftActionType = 'PUBLISH_NOTICE' | 'SET_RISK_LEVEL' | 'DISPATCH_TASKS'
+export type DraftActionType =
+  | 'PUBLISH_NOTICE'
+  | 'SET_RISK_LEVEL'
+  | 'DISPATCH_TASKS'
+  | 'CANCEL_TASK'
+  | 'CANCEL_AND_WAIVE'
+  | 'CLOSE_INCIDENT'
 export type DraftOrigin = 'MANUAL' | 'ASSISTANT'
 export type DraftStatus = 'DRAFT' | 'CONFIRMED' | 'EXECUTED' | 'DISMISSED'
 export type TaskStatus = 'ASSIGNED' | 'IN_PROGRESS' | 'SUBMITTED' | 'ACCEPTED' | 'CANCELLED'
@@ -116,12 +123,15 @@ export interface DraftCitation {
 
 export interface TaskDraftItem {
   itemId: string
-  mode: 'NEW'
+  mode: 'NEW' | 'REASSIGN' | 'REPLACE'
   title: string
   requirementDescription: string
   required: boolean
   assigneeId: string
   acceptanceCriteria: string
+  targetTaskId?: string | null
+  expectedTaskVersion?: number | null
+  reason?: string | null
 }
 
 export interface TaskDispatchDraftPayload {
@@ -227,6 +237,9 @@ export interface TaskSummary {
   dispatchConfirmationId: string
   dispatchedAt: string
   version: number
+  assignmentVersion?: number
+  cancelConfirmationId?: string | null
+  replacesTaskId?: string | null
 }
 
 export interface TaskListResponse {
@@ -298,6 +311,13 @@ export interface TaskDetailResponse {
     createdAt: string
   }>
   basisCitations: TaskBasisCitation[]
+  assignmentVersion?: number
+  cancelConfirmationId?: string | null
+  replacesTaskId?: string | null
+  requirementWaived?: boolean
+  requirementWaivedAt?: string | null
+  requirementWaiverReason?: string | null
+  feedbacks?: TaskFeedback[]
 }
 
 export function generateAssistantIdempotencyKey(prefix = 's06'): string {

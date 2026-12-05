@@ -10,6 +10,8 @@ import com.campuswatch.module.confirmation.controller.vo.ActionDraftListResponse
 import com.campuswatch.module.confirmation.controller.vo.ActionDraftResponse;
 import com.campuswatch.module.confirmation.controller.vo.ActionDraftSummaryVO;
 import com.campuswatch.module.confirmation.controller.vo.AudiencePreviewVO;
+import com.campuswatch.module.confirmation.controller.vo.CloseIncidentDraftPayloadVO;
+import com.campuswatch.module.confirmation.controller.vo.ClosureEvidenceRefVO;
 import com.campuswatch.module.confirmation.controller.vo.CommandReceiptSummaryVO;
 import com.campuswatch.module.confirmation.controller.vo.ConfirmActionDraftRequest;
 import com.campuswatch.module.confirmation.controller.vo.CreateActionDraftRequest;
@@ -19,12 +21,15 @@ import com.campuswatch.module.confirmation.controller.vo.DraftCitationInputVO;
 import com.campuswatch.module.confirmation.controller.vo.DraftCitationVO;
 import com.campuswatch.module.confirmation.controller.vo.DraftRevisionVO;
 import com.campuswatch.module.confirmation.controller.vo.NoticeDraftPayloadVO;
+import com.campuswatch.module.confirmation.controller.vo.ReviewedCloseIncidentSnapshotVO;
 import com.campuswatch.module.confirmation.controller.vo.ReviewedNoticeSnapshotVO;
 import com.campuswatch.module.confirmation.controller.vo.ReviewedRiskSnapshotVO;
+import com.campuswatch.module.confirmation.controller.vo.ReviewedTaskCancellationSnapshotVO;
 import com.campuswatch.module.confirmation.controller.vo.ReviewedTaskDispatchItemVO;
 import com.campuswatch.module.confirmation.controller.vo.ReviewedTaskDispatchSnapshotVO;
 import com.campuswatch.module.confirmation.controller.vo.RiskBasisRefVO;
 import com.campuswatch.module.confirmation.controller.vo.RiskDecisionDraftPayloadVO;
+import com.campuswatch.module.confirmation.controller.vo.TaskCancellationDraftPayloadVO;
 import com.campuswatch.module.confirmation.controller.vo.TaskDispatchDraftPayloadVO;
 import com.campuswatch.module.confirmation.controller.vo.TaskDraftItemVO;
 import com.campuswatch.module.confirmation.dal.ActionConfirmationMapper;
@@ -36,6 +41,9 @@ import com.campuswatch.module.confirmation.dal.dataobject.ActionDraftDO;
 import com.campuswatch.module.confirmation.dal.dataobject.DraftCitationDO;
 import com.campuswatch.module.confirmation.dal.dataobject.DraftRevisionDO;
 import com.campuswatch.module.confirmation.service.ClauseValidityLookupPort.ClauseValiditySnapshot;
+import com.campuswatch.module.file.service.FileAssetService;
+import com.campuswatch.module.file.service.FileAssetSnapshot;
+import com.campuswatch.module.file.service.FilePurpose;
 import com.campuswatch.module.identity.controller.vo.CampusResponderVO;
 import com.campuswatch.module.identity.service.CampusDirectoryService;
 import com.campuswatch.module.identity.service.CampusDirectoryService.AccountEligibilitySnapshot;
@@ -76,6 +84,9 @@ public class ActionDraftService {
     public static final String ORIGIN_ASSISTANT = "ASSISTANT";
     public static final String ACTION_SET_RISK_LEVEL = "SET_RISK_LEVEL";
     public static final String ACTION_DISPATCH_TASKS = "DISPATCH_TASKS";
+    public static final String ACTION_CANCEL_TASK = "CANCEL_TASK";
+    public static final String ACTION_CANCEL_AND_WAIVE = "CANCEL_AND_WAIVE";
+    public static final String ACTION_CLOSE_INCIDENT = "CLOSE_INCIDENT";
     public static final String STATUS_DRAFT = "DRAFT";
     public static final String STATUS_CONFIRMED = "CONFIRMED";
     public static final String STATUS_EXECUTED = "EXECUTED";
@@ -89,7 +100,10 @@ public class ActionDraftService {
     private static final Set<String> VALID_DRAFT_STATUSES =
             Set.of(STATUS_DRAFT, STATUS_CONFIRMED, STATUS_EXECUTED, STATUS_DISMISSED);
     private static final Set<String> VALID_ORIGINS = Set.of(ORIGIN_MANUAL, ORIGIN_ASSISTANT);
-    private static final Set<String> VALID_TASK_MODES = Set.of("NEW");
+    private static final Set<String> VALID_TASK_MODES = Set.of("NEW", "REASSIGN", "REPLACE");
+    private static final Set<String> VALID_CLOSURE_MODES = Set.of("NORMAL", "ZERO_TASK");
+    private static final Set<String> MUTABLE_TASK_STATUSES =
+            Set.of("ASSIGNED", "IN_PROGRESS", "SUBMITTED");
 
     private static final String OP_CREATE_DRAFT = "CREATE_ACTION_DRAFT";
     private static final String OP_CONFIRM_DRAFT = "CONFIRM_ACTION_DRAFT";
@@ -101,6 +115,8 @@ public class ActionDraftService {
     private final ActionConfirmationMapper actionConfirmationMapper;
     private final NoticeAudienceResolver audienceResolver;
     private final ObjectProvider<RiskTargetLookupPort> riskTargetLookupProvider;
+    private final ObjectProvider<TaskAndClosureTargetLookupPort> taskAndClosureLookupProvider;
+    private final ObjectProvider<FileAssetService> fileAssetServiceProvider;
     private final ObjectProvider<ClauseValidityLookupPort> clauseValidityLookupProvider;
     private final CampusDirectoryService campusDirectoryService;
     private final IdentityAuthorizationService identityAuthorizationService;
@@ -116,6 +132,8 @@ public class ActionDraftService {
             ActionConfirmationMapper actionConfirmationMapper,
             NoticeAudienceResolver audienceResolver,
             ObjectProvider<RiskTargetLookupPort> riskTargetLookupProvider,
+            ObjectProvider<TaskAndClosureTargetLookupPort> taskAndClosureLookupProvider,
+            ObjectProvider<FileAssetService> fileAssetServiceProvider,
             ObjectProvider<ClauseValidityLookupPort> clauseValidityLookupProvider,
             CampusDirectoryService campusDirectoryService,
             IdentityAuthorizationService identityAuthorizationService,
@@ -129,6 +147,8 @@ public class ActionDraftService {
         this.actionConfirmationMapper = actionConfirmationMapper;
         this.audienceResolver = audienceResolver;
         this.riskTargetLookupProvider = riskTargetLookupProvider;
+        this.taskAndClosureLookupProvider = taskAndClosureLookupProvider;
+        this.fileAssetServiceProvider = fileAssetServiceProvider;
         this.clauseValidityLookupProvider = clauseValidityLookupProvider;
         this.campusDirectoryService = campusDirectoryService;
         this.identityAuthorizationService = identityAuthorizationService;
@@ -230,6 +250,13 @@ public class ActionDraftService {
         if (ACTION_DISPATCH_TASKS.equals(actionType)) {
             return createTaskDispatchDraft(
                     actor, request, ORIGIN_MANUAL, null, idempotencyKey, traceId);
+        }
+        if (isTaskCancellationAction(actionType)) {
+            return createTaskCancellationDraft(
+                    actor, actionType, request, idempotencyKey, traceId);
+        }
+        if (ACTION_CLOSE_INCIDENT.equals(actionType)) {
+            return createCloseIncidentDraft(actor, request, idempotencyKey, traceId);
         }
         return createNoticeDraft(actor, request, ORIGIN_MANUAL, null, idempotencyKey, traceId);
     }
@@ -549,6 +576,197 @@ public class ActionDraftService {
         return new DraftCreationResult(buildDraftResponse(actor, draft, List.of(revision)), false);
     }
 
+    private DraftCreationResult createTaskCancellationDraft(
+            AuthenticatedActor actor,
+            String actionType,
+            CreateActionDraftRequest request,
+            String idempotencyKey,
+            String traceId) {
+        UUID taskId = request.targetRef();
+        if (taskId == null) {
+            throw BizException.validationError(actionType + " 草案必须提供 targetRef（任务 ID）");
+        }
+        TaskTargetSnapshot task = requireVisibleTask(actor, taskId, traceId);
+        if ("CLOSED".equals(task.incidentPhase())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "所属事件已结案，无法撤销任务");
+        }
+        if (!MUTABLE_TASK_STATUSES.contains(task.status())) {
+            throw BizException.conflict(
+                    ErrorCode.VERSION_CONFLICT, "任务已进入终态（" + task.status() + "），不可发起撤销草案");
+        }
+
+        TaskCancellationDraftPayloadVO normalized =
+                normalizeAndValidateTaskCancellationPayload(actionType, task, request.payload());
+        List<DraftCitationInputVO> normalizedCitations =
+                normalizeCitationInputs(request.citations());
+
+        String normalizedKey = normalizeOptionalKey(idempotencyKey);
+        String editReason = normalizeOptionalReason(request.editReason());
+        String requestDigest =
+                computeDraftRequestDigest(
+                        actionType, taskId, normalized, editReason, normalizedCitations);
+
+        if (normalizedKey != null) {
+            Optional<CommandReceiptRecord> existing =
+                    commandReceiptService.findByActorOperationAndKey(
+                            actor.accountId(), OP_CREATE_DRAFT, normalizedKey);
+            if (existing.isPresent()) {
+                CommandReceiptRecord receipt = existing.get();
+                if (!requestDigest.equals(receipt.requestDigest())) {
+                    auditTrailService.recordAttempt(
+                            traceId,
+                            actor.accountId(),
+                            task.incidentCampusId(),
+                            OP_CREATE_DRAFT,
+                            taskId,
+                            null,
+                            "REJECTED",
+                            ErrorCode.IDEMPOTENCY_CONFLICT);
+                    throw BizException.conflict(
+                            ErrorCode.IDEMPOTENCY_CONFLICT, "同一 Idempotency-Key 对应不同的草案内容");
+                }
+                return new DraftCreationResult(getDraft(actor, receipt.resultRef()), true);
+            }
+        }
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        UUID draftId = UUID.randomUUID();
+
+        ActionDraftDO draft = new ActionDraftDO();
+        draft.setId(draftId);
+        draft.setAuthorId(actor.accountId());
+        draft.setSourceRunId(null);
+        draft.setOrigin(ORIGIN_MANUAL);
+        draft.setActionType(actionType);
+        draft.setTargetRef(taskId);
+        draft.setStatus(STATUS_DRAFT);
+        draft.setCurrentRevisionNo(1);
+        draft.setVersion(1L);
+        draft.setCreatedAt(now);
+        draft.setUpdatedAt(now);
+        actionDraftMapper.insertDraft(draft);
+
+        DraftRevisionDO revision = new DraftRevisionDO();
+        revision.setDraftId(draftId);
+        revision.setRevisionNo(1);
+        revision.setPayload(writeJson(normalized));
+        revision.setEditorId(actor.accountId());
+        revision.setEditReason(editReason);
+        revision.setCreatedAt(now);
+        draftRevisionMapper.insertRevision(revision);
+
+        persistDraftCitations(draftId, 1, normalizedCitations, now);
+
+        if (normalizedKey != null) {
+            commandReceiptService.recordReceipt(
+                    actor.accountId(),
+                    OP_CREATE_DRAFT,
+                    normalizedKey,
+                    requestDigest,
+                    null,
+                    draftId,
+                    writeJson(Map.of("draftId", draftId, "targetRef", taskId)),
+                    now);
+        }
+
+        return new DraftCreationResult(buildDraftResponse(actor, draft, List.of(revision)), false);
+    }
+
+    private DraftCreationResult createCloseIncidentDraft(
+            AuthenticatedActor actor,
+            CreateActionDraftRequest request,
+            String idempotencyKey,
+            String traceId) {
+        UUID incidentId = request.targetRef();
+        if (incidentId == null) {
+            throw BizException.validationError("CLOSE_INCIDENT 草案必须提供 targetRef（事件 ID）");
+        }
+        RiskIncidentTargetSnapshot incident = requireVisibleIncident(actor, incidentId, traceId);
+        if ("CLOSED".equals(incident.phase())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "事件已结案，不可重复拟定结案草案");
+        }
+
+        CloseIncidentDraftPayloadVO normalized =
+                normalizeAndValidateCloseIncidentPayload(actor, request.payload());
+        List<DraftCitationInputVO> normalizedCitations =
+                normalizeCitationInputs(request.citations());
+
+        String normalizedKey = normalizeOptionalKey(idempotencyKey);
+        String editReason = normalizeOptionalReason(request.editReason());
+        String requestDigest =
+                computeDraftRequestDigest(
+                        ACTION_CLOSE_INCIDENT,
+                        incidentId,
+                        normalized,
+                        editReason,
+                        normalizedCitations);
+
+        if (normalizedKey != null) {
+            Optional<CommandReceiptRecord> existing =
+                    commandReceiptService.findByActorOperationAndKey(
+                            actor.accountId(), OP_CREATE_DRAFT, normalizedKey);
+            if (existing.isPresent()) {
+                CommandReceiptRecord receipt = existing.get();
+                if (!requestDigest.equals(receipt.requestDigest())) {
+                    auditTrailService.recordAttempt(
+                            traceId,
+                            actor.accountId(),
+                            incident.campusId(),
+                            OP_CREATE_DRAFT,
+                            incidentId,
+                            null,
+                            "REJECTED",
+                            ErrorCode.IDEMPOTENCY_CONFLICT);
+                    throw BizException.conflict(
+                            ErrorCode.IDEMPOTENCY_CONFLICT, "同一 Idempotency-Key 对应不同的草案内容");
+                }
+                return new DraftCreationResult(getDraft(actor, receipt.resultRef()), true);
+            }
+        }
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        UUID draftId = UUID.randomUUID();
+
+        ActionDraftDO draft = new ActionDraftDO();
+        draft.setId(draftId);
+        draft.setAuthorId(actor.accountId());
+        draft.setSourceRunId(null);
+        draft.setOrigin(ORIGIN_MANUAL);
+        draft.setActionType(ACTION_CLOSE_INCIDENT);
+        draft.setTargetRef(incidentId);
+        draft.setStatus(STATUS_DRAFT);
+        draft.setCurrentRevisionNo(1);
+        draft.setVersion(1L);
+        draft.setCreatedAt(now);
+        draft.setUpdatedAt(now);
+        actionDraftMapper.insertDraft(draft);
+
+        DraftRevisionDO revision = new DraftRevisionDO();
+        revision.setDraftId(draftId);
+        revision.setRevisionNo(1);
+        revision.setPayload(writeJson(normalized));
+        revision.setEditorId(actor.accountId());
+        revision.setEditReason(editReason);
+        revision.setCreatedAt(now);
+        draftRevisionMapper.insertRevision(revision);
+
+        persistDraftCitations(draftId, 1, normalizedCitations, now);
+
+        if (normalizedKey != null) {
+            commandReceiptService.recordReceipt(
+                    actor.accountId(),
+                    OP_CREATE_DRAFT,
+                    normalizedKey,
+                    requestDigest,
+                    null,
+                    draftId,
+                    writeJson(Map.of("draftId", draftId, "targetRef", incidentId)),
+                    now);
+        }
+
+        return new DraftCreationResult(buildDraftResponse(actor, draft, List.of(revision)), false);
+    }
+
     public ActionDraftResponse getDraft(AuthenticatedActor actor, UUID draftId) {
         identityAuthorizationService.requireRole(actor, ActorRole.DUTY_ADMIN);
         ActionDraftDO draft = actionDraftMapper.selectById(draftId);
@@ -561,6 +779,8 @@ public class ActionDraftService {
         }
         if (isIncidentScopedAction(draft.getActionType())) {
             requireVisibleIncident(actor, draft.getTargetRef(), null);
+        } else if (isTaskCancellationAction(draft.getActionType())) {
+            requireVisibleTask(actor, draft.getTargetRef(), null);
         } else {
             NoticeDraftPayloadVO currentPayload =
                     readNoticePayload(revisions.get(revisions.size() - 1).getPayload());
@@ -587,11 +807,17 @@ public class ActionDraftService {
             throw BizException.notFound("草案修订记录不存在");
         }
 
+        TaskTargetSnapshot visibleTask = null;
         if (isIncidentScopedAction(draft.getActionType())) {
             RiskIncidentTargetSnapshot incident =
                     requireVisibleIncident(actor, draft.getTargetRef(), traceId);
             if ("CLOSED".equals(incident.phase())) {
                 throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "事件已结案，无法继续修订草案");
+            }
+        } else if (isTaskCancellationAction(draft.getActionType())) {
+            visibleTask = requireVisibleTask(actor, draft.getTargetRef(), traceId);
+            if ("CLOSED".equals(visibleTask.incidentPhase())) {
+                throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "所属事件已结案，无法继续修订撤销草案");
             }
         } else {
             NoticeDraftPayloadVO previousPayload =
@@ -619,6 +845,15 @@ public class ActionDraftService {
         } else if (ACTION_DISPATCH_TASKS.equals(draft.getActionType())) {
             TaskDispatchDraftPayloadVO normalized =
                     normalizeAndValidateTaskDispatchPayload(request.payload());
+            serializedPayload = writeJson(normalized);
+        } else if (isTaskCancellationAction(draft.getActionType())) {
+            TaskCancellationDraftPayloadVO normalized =
+                    normalizeAndValidateTaskCancellationPayload(
+                            draft.getActionType(), visibleTask, request.payload());
+            serializedPayload = writeJson(normalized);
+        } else if (ACTION_CLOSE_INCIDENT.equals(draft.getActionType())) {
+            CloseIncidentDraftPayloadVO normalized =
+                    normalizeAndValidateCloseIncidentPayload(actor, request.payload());
             serializedPayload = writeJson(normalized);
         } else {
             NoticeDraftPayloadVO normalized =
@@ -693,6 +928,10 @@ public class ActionDraftService {
                     requireVisibleIncident(actor, draft.getTargetRef(), traceId);
             auditCampusId = incident.campusId();
             auditIncidentId = incident.incidentId();
+        } else if (isTaskCancellationAction(draft.getActionType())) {
+            TaskTargetSnapshot task = requireVisibleTask(actor, draft.getTargetRef(), traceId);
+            auditCampusId = task.incidentCampusId();
+            auditIncidentId = task.incidentId();
         } else {
             NoticeDraftPayloadVO currentPayload =
                     readNoticePayload(revisions.get(revisions.size() - 1).getPayload());
@@ -853,6 +1092,14 @@ public class ActionDraftService {
                     normalizedKey,
                     requestDigest,
                     traceId);
+        }
+        if (isTaskCancellationAction(draft.getActionType())) {
+            return confirmTaskCancellationDraft(
+                    actor, draft, revision, request, normalizedKey, requestDigest, traceId);
+        }
+        if (ACTION_CLOSE_INCIDENT.equals(draft.getActionType())) {
+            return confirmCloseIncidentDraft(
+                    actor, draft, revision, request, normalizedKey, requestDigest, traceId);
         }
 
         NoticeDraftPayloadVO payload = readNoticePayload(revision.getPayload());
@@ -1081,11 +1328,48 @@ public class ActionDraftService {
 
         List<ReviewedTaskDispatchItemVO> reviewedItems = new ArrayList<>();
         List<String> failedResponders = new ArrayList<>();
+        Set<UUID> seenTargetTasks = new LinkedHashSet<>();
+        TaskAndClosureTargetLookupPort taskLookup = taskAndClosureLookupProvider.getIfAvailable();
+
         for (String itemId : selectedItemIds) {
             TaskDraftItemVO item = itemsById.get(itemId);
             if (item == null) {
                 throw BizException.validationError("selectedItemIds 包含当前修订中不存在的草案项: " + itemId);
             }
+            UUID resolvedRequirementId = null;
+            String resolvedReqDesc = item.requirementDescription();
+            boolean resolvedRequired = Boolean.TRUE.equals(item.required());
+            if ("REASSIGN".equals(item.mode()) || "REPLACE".equals(item.mode())) {
+                if (item.targetTaskId() == null || item.expectedTaskVersion() == null) {
+                    throw BizException.validationError(
+                            item.mode() + " 任务项必须提供 targetTaskId 与 expectedTaskVersion");
+                }
+                if (!seenTargetTasks.add(item.targetTaskId())) {
+                    throw BizException.validationError(
+                            "同一批派发清单中不能重复改派或接替同一任务: " + item.targetTaskId());
+                }
+                TaskTargetSnapshot targetTask =
+                        taskLookup == null
+                                ? null
+                                : taskLookup.findTaskTarget(item.targetTaskId()).orElse(null);
+                if (targetTask == null || !incident.incidentId().equals(targetTask.incidentId())) {
+                    throw BizException.notFound("目标待改派/接替任务不存在或不属于当前事件");
+                }
+                if (!MUTABLE_TASK_STATUSES.contains(targetTask.status())) {
+                    throw BizException.conflict(
+                            ErrorCode.VERSION_CONFLICT,
+                            "目标任务已处于终态（" + targetTask.status() + "），不可改派或接替");
+                }
+                if (targetTask.taskVersion() != item.expectedTaskVersion()) {
+                    throw BizException.conflict(
+                            ErrorCode.VERSION_CONFLICT,
+                            "目标任务版本已更新（当前版本 " + targetTask.taskVersion() + "），请刷新后重试");
+                }
+                resolvedRequirementId = targetTask.requirementId();
+                resolvedReqDesc = targetTask.requirementDescription();
+                resolvedRequired = targetTask.required();
+            }
+
             Optional<AccountEligibilitySnapshot> assigneeOpt =
                     campusDirectoryService.findAccountEligibility(item.assigneeId());
             if (assigneeOpt.isEmpty()
@@ -1102,12 +1386,16 @@ public class ActionDraftService {
                                 item.itemId(),
                                 item.mode(),
                                 item.title(),
-                                item.requirementDescription(),
-                                Boolean.TRUE.equals(item.required()),
+                                resolvedReqDesc,
+                                resolvedRequired,
                                 acc.accountId(),
                                 acc.login(),
                                 acc.displayName(),
-                                item.acceptanceCriteria()));
+                                item.acceptanceCriteria(),
+                                item.targetTaskId(),
+                                item.expectedTaskVersion(),
+                                resolvedRequirementId,
+                                item.reason()));
             }
         }
 
@@ -1144,6 +1432,254 @@ public class ActionDraftService {
                 draft,
                 request,
                 selectedItemIds,
+                reviewedDigest,
+                null,
+                writeJson(snapshot),
+                normalizedKey,
+                requestDigest);
+    }
+
+    private ConfirmationCreationResult confirmTaskCancellationDraft(
+            AuthenticatedActor actor,
+            ActionDraftDO draft,
+            DraftRevisionDO revision,
+            ConfirmActionDraftRequest request,
+            String normalizedKey,
+            String requestDigest,
+            String traceId) {
+        TaskTargetSnapshot task = requireVisibleTask(actor, draft.getTargetRef(), traceId);
+        if ("CLOSED".equals(task.incidentPhase())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "所属事件已结案，无法确认撤销任务");
+        }
+        if (!MUTABLE_TASK_STATUSES.contains(task.status())) {
+            throw BizException.conflict(
+                    ErrorCode.VERSION_CONFLICT, "任务已处于终态（" + task.status() + "），不可撤销");
+        }
+        if (!request.revisionNo().equals(draft.getCurrentRevisionNo())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    task.incidentCampusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.STALE_CONFIRMATION);
+            throw BizException.conflict(
+                    ErrorCode.STALE_CONFIRMATION,
+                    "只能确认最新修订版本（当前版本 " + draft.getCurrentRevisionNo() + "）");
+        }
+        requireCriticalCitationsValid(
+                actor,
+                draft.getId(),
+                request.revisionNo(),
+                task.incidentCampusId(),
+                draft.getTargetRef(),
+                traceId);
+
+        TaskCancellationDraftPayloadVO payload =
+                readTaskCancellationPayload(revision.getPayload());
+        if (!task.incidentId().equals(payload.incidentId())) {
+            throw BizException.conflict(ErrorCode.STALE_CONFIRMATION, "撤销草案绑定的事件与任务实际归属不一致");
+        }
+        if (!request.expectedTargetVersion().equals(task.taskVersion())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    task.incidentCampusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.VERSION_CONFLICT);
+            throw BizException.conflict(
+                    ErrorCode.VERSION_CONFLICT,
+                    "任务版本已更新（当前版本 " + task.taskVersion() + "），请刷新后重新确认");
+        }
+        if (payload.expectedIncidentVersion() == null
+                || !payload.expectedIncidentVersion().equals(task.incidentVersion())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    task.incidentCampusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.VERSION_CONFLICT);
+            throw BizException.conflict(
+                    ErrorCode.VERSION_CONFLICT,
+                    "事件版本已更新（当前版本 " + task.incidentVersion() + "），请刷新事件详情并修订草案后再确认");
+        }
+
+        if (ACTION_CANCEL_TASK.equals(draft.getActionType())
+                && task.required()
+                && !task.requirementWaived()) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    task.incidentCampusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.VERSION_CONFLICT);
+            throw BizException.conflict(
+                    ErrorCode.VERSION_CONFLICT,
+                    "必办事项任务不可使用普通撤销（CANCEL_TASK），请使用撤销并豁免（CANCEL_AND_WAIVE）或派发接替任务（REPLACE）");
+        }
+        if (ACTION_CANCEL_AND_WAIVE.equals(draft.getActionType())) {
+            if (!task.required()) {
+                throw BizException.conflict(
+                        ErrorCode.VERSION_CONFLICT, "可选事项无需豁免，请使用普通撤销（CANCEL_TASK）");
+            }
+            if (task.requirementWaived()) {
+                throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "该必办事项已被豁免，无需重复豁免");
+            }
+            if (payload.waiverReason() == null || payload.waiverReason().isBlank()) {
+                throw BizException.validationError("必办事项撤销并豁免必须填写非空豁免理由 waiverReason");
+            }
+        }
+
+        ReviewedTaskCancellationSnapshotVO snapshot =
+                new ReviewedTaskCancellationSnapshotVO(
+                        task.incidentId(),
+                        task.incidentCampusId(),
+                        task.incidentVersion(),
+                        task.taskId(),
+                        task.taskVersion(),
+                        task.title(),
+                        task.status(),
+                        task.requirementId(),
+                        task.requirementDescription(),
+                        task.required(),
+                        draft.getActionType(),
+                        payload.reason(),
+                        payload.waiverReason());
+        String reviewedDigest =
+                computeTaskCancellationReviewedDigest(
+                        draft.getActionType(),
+                        task.taskId(),
+                        task.taskVersion(),
+                        task.incidentVersion(),
+                        snapshot);
+
+        return persistConfirmation(
+                actor,
+                draft,
+                request,
+                List.of(),
+                reviewedDigest,
+                null,
+                writeJson(snapshot),
+                normalizedKey,
+                requestDigest);
+    }
+
+    private ConfirmationCreationResult confirmCloseIncidentDraft(
+            AuthenticatedActor actor,
+            ActionDraftDO draft,
+            DraftRevisionDO revision,
+            ConfirmActionDraftRequest request,
+            String normalizedKey,
+            String requestDigest,
+            String traceId) {
+        RiskIncidentTargetSnapshot incident =
+                requireVisibleIncident(actor, draft.getTargetRef(), traceId);
+        if ("CLOSED".equals(incident.phase())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "事件已结案，不可重复确认结案");
+        }
+        if (!request.revisionNo().equals(draft.getCurrentRevisionNo())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    incident.campusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.STALE_CONFIRMATION);
+            throw BizException.conflict(
+                    ErrorCode.STALE_CONFIRMATION,
+                    "只能确认最新修订版本（当前版本 " + draft.getCurrentRevisionNo() + "）");
+        }
+        requireCriticalCitationsValid(
+                actor,
+                draft.getId(),
+                request.revisionNo(),
+                incident.campusId(),
+                draft.getTargetRef(),
+                traceId);
+        if (!request.expectedTargetVersion().equals(incident.version())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    incident.campusId(),
+                    OP_CONFIRM_DRAFT,
+                    draft.getTargetRef(),
+                    null,
+                    "REJECTED",
+                    ErrorCode.VERSION_CONFLICT);
+            throw BizException.conflict(
+                    ErrorCode.VERSION_CONFLICT,
+                    "事件版本已更新（当前版本 " + incident.version() + "），请刷新事件详情后再确认结案");
+        }
+
+        CloseIncidentDraftPayloadVO payload = readCloseIncidentPayload(revision.getPayload());
+        TaskAndClosureTargetLookupPort lookup = taskAndClosureLookupProvider.getIfAvailable();
+        ClosureReadinessSnapshot readiness =
+                lookup == null
+                        ? null
+                        : lookup.evaluateClosureReadiness(incident.incidentId()).orElse(null);
+        if (readiness != null) {
+            if ("ZERO_TASK".equals(payload.mode()) && !readiness.canCloseZeroTask()) {
+                auditTrailService.recordAttempt(
+                        traceId,
+                        actor.accountId(),
+                        incident.campusId(),
+                        OP_CONFIRM_DRAFT,
+                        draft.getTargetRef(),
+                        null,
+                        "REJECTED",
+                        ErrorCode.CLOSURE_PRECONDITION_FAILED);
+                throw BizException.conflict(
+                        ErrorCode.CLOSURE_PRECONDITION_FAILED,
+                        "尚不满足零任务结案条件："
+                                + String.join("；", readiness.zeroTaskBlockingReasons()));
+            }
+            if ("NORMAL".equals(payload.mode()) && !readiness.canCloseNormal()) {
+                auditTrailService.recordAttempt(
+                        traceId,
+                        actor.accountId(),
+                        incident.campusId(),
+                        OP_CONFIRM_DRAFT,
+                        draft.getTargetRef(),
+                        null,
+                        "REJECTED",
+                        ErrorCode.CLOSURE_PRECONDITION_FAILED);
+                throw BizException.conflict(
+                        ErrorCode.CLOSURE_PRECONDITION_FAILED,
+                        "尚不满足正常结案条件：" + String.join("；", readiness.normalBlockingReasons()));
+            }
+        }
+
+        ReviewedCloseIncidentSnapshotVO snapshot =
+                new ReviewedCloseIncidentSnapshotVO(
+                        payload,
+                        incident.incidentId(),
+                        incident.campusId(),
+                        incident.phase(),
+                        incident.currentRisk(),
+                        incident.version());
+        String reviewedDigest =
+                computeCloseIncidentReviewedDigest(
+                        incident.incidentId(), request.expectedTargetVersion(), payload);
+
+        return persistConfirmation(
+                actor,
+                draft,
+                request,
+                List.of(),
                 reviewedDigest,
                 null,
                 writeJson(snapshot),
@@ -1213,6 +1749,14 @@ public class ActionDraftService {
         } else if (ACTION_DISPATCH_TASKS.equals(confirmation.getActionType())) {
             ReviewedTaskDispatchSnapshotVO snapshot =
                     readTaskDispatchSnapshot(confirmation.getReviewedSnapshot());
+            hasScope = actor.hasCampusGrant(snapshot.incidentCampusId());
+        } else if (isTaskCancellationAction(confirmation.getActionType())) {
+            ReviewedTaskCancellationSnapshotVO snapshot =
+                    readTaskCancellationSnapshot(confirmation.getReviewedSnapshot());
+            hasScope = actor.hasCampusGrant(snapshot.incidentCampusId());
+        } else if (ACTION_CLOSE_INCIDENT.equals(confirmation.getActionType())) {
+            ReviewedCloseIncidentSnapshotVO snapshot =
+                    readCloseIncidentSnapshot(confirmation.getReviewedSnapshot());
             hasScope = actor.hasCampusGrant(snapshot.incidentCampusId());
         } else {
             ReviewedNoticeSnapshotVO snapshot =
@@ -1333,6 +1877,81 @@ public class ActionDraftService {
                         confirmation.getConfirmedAt()));
     }
 
+    /**
+     * Locks an action confirmation row FOR UPDATE for atomic task cancellation or cancel-and-waive
+     * execution. Returns the locked confirmation even when actionType is mismatched so callers can
+     * distinguish wrong actionType (409 STALE_CONFIRMATION) cleanly.
+     */
+    public Optional<TaskCancellationConfirmationExecutionContext>
+            lockTaskCancellationConfirmationForExecution(UUID confirmationId) {
+        ActionConfirmationDO confirmation =
+                actionConfirmationMapper.selectByIdForUpdate(confirmationId);
+        if (confirmation == null) {
+            return Optional.empty();
+        }
+        ActionDraftDO draft = actionDraftMapper.selectById(confirmation.getDraftId());
+        if (draft == null) {
+            return Optional.empty();
+        }
+        if (!isTaskCancellationAction(confirmation.getActionType())) {
+            throw BizException.conflict(
+                    ErrorCode.STALE_CONFIRMATION,
+                    "确认凭据动作类型不匹配（仅接受 CANCEL_TASK 或 CANCEL_AND_WAIVE 凭据）");
+        }
+        ReviewedTaskCancellationSnapshotVO snapshot =
+                readTaskCancellationSnapshot(confirmation.getReviewedSnapshot());
+        return Optional.of(
+                new TaskCancellationConfirmationExecutionContext(
+                        confirmation.getId(),
+                        confirmation.getActorId(),
+                        confirmation.getActionType(),
+                        confirmation.getTargetRef(),
+                        confirmation.getExpectedTargetVersion(),
+                        confirmation.getDraftId(),
+                        confirmation.getRevisionNo(),
+                        draft.getCurrentRevisionNo(),
+                        draft.getStatus(),
+                        confirmation.getReviewedDigest(),
+                        snapshot,
+                        confirmation.getConfirmedAt()));
+    }
+
+    /**
+     * Locks an action confirmation row FOR UPDATE for atomic incident closure execution.
+     */
+    public Optional<CloseIncidentConfirmationExecutionContext>
+            lockCloseIncidentConfirmationForExecution(UUID confirmationId) {
+        ActionConfirmationDO confirmation =
+                actionConfirmationMapper.selectByIdForUpdate(confirmationId);
+        if (confirmation == null) {
+            return Optional.empty();
+        }
+        ActionDraftDO draft = actionDraftMapper.selectById(confirmation.getDraftId());
+        if (draft == null) {
+            return Optional.empty();
+        }
+        if (!ACTION_CLOSE_INCIDENT.equals(confirmation.getActionType())) {
+            throw BizException.conflict(
+                    ErrorCode.STALE_CONFIRMATION, "确认凭据动作类型不匹配（仅接受 CLOSE_INCIDENT 凭据）");
+        }
+        ReviewedCloseIncidentSnapshotVO snapshot =
+                readCloseIncidentSnapshot(confirmation.getReviewedSnapshot());
+        return Optional.of(
+                new CloseIncidentConfirmationExecutionContext(
+                        confirmation.getId(),
+                        confirmation.getActorId(),
+                        confirmation.getActionType(),
+                        confirmation.getTargetRef(),
+                        confirmation.getExpectedTargetVersion(),
+                        confirmation.getDraftId(),
+                        confirmation.getRevisionNo(),
+                        draft.getCurrentRevisionNo(),
+                        draft.getStatus(),
+                        confirmation.getReviewedDigest(),
+                        snapshot,
+                        confirmation.getConfirmedAt()));
+    }
+
     public boolean hasInvalidCriticalCitations(UUID draftId, int revisionNo) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         return evaluateCitations(draftId, revisionNo, now).stream()
@@ -1438,6 +2057,10 @@ public class ActionDraftService {
             snapshotObj = readRiskSnapshot(confirmation.getReviewedSnapshot());
         } else if (ACTION_DISPATCH_TASKS.equals(actionType)) {
             snapshotObj = readTaskDispatchSnapshot(confirmation.getReviewedSnapshot());
+        } else if (isTaskCancellationAction(actionType)) {
+            snapshotObj = readTaskCancellationSnapshot(confirmation.getReviewedSnapshot());
+        } else if (ACTION_CLOSE_INCIDENT.equals(actionType)) {
+            snapshotObj = readCloseIncidentSnapshot(confirmation.getReviewedSnapshot());
         } else {
             snapshotObj = readNoticeSnapshot(confirmation.getReviewedSnapshot());
         }
@@ -1548,6 +2171,86 @@ public class ActionDraftService {
                                     });
             if (responderInvalid) {
                 staleReasons.add("RESPONDER_INELIGIBLE");
+            }
+            TaskAndClosureTargetLookupPort taskLookup = taskAndClosureLookupProvider.getIfAvailable();
+            if (taskLookup != null) {
+                boolean targetTaskChanged =
+                        dispatchSnap.selectedItems().stream()
+                                .filter(
+                                        item ->
+                                                "REASSIGN".equals(item.mode())
+                                                        || "REPLACE".equals(item.mode()))
+                                .anyMatch(
+                                        item -> {
+                                            Optional<TaskTargetSnapshot> tOpt =
+                                                    taskLookup.findTaskTarget(item.targetTaskId());
+                                            return tOpt.isEmpty()
+                                                    || !MUTABLE_TASK_STATUSES.contains(
+                                                            tOpt.get().status())
+                                                    || item.expectedTaskVersion() == null
+                                                    || tOpt.get().taskVersion()
+                                                            != item.expectedTaskVersion();
+                                        });
+                if (targetTaskChanged) {
+                    staleReasons.add("TARGET_TASK_CHANGED");
+                }
+            }
+        } else if (isTaskCancellationAction(actionType)) {
+            ReviewedTaskCancellationSnapshotVO cancelSnap =
+                    (ReviewedTaskCancellationSnapshotVO) snapshotObj;
+            if (!actor.hasCampusGrant(cancelSnap.incidentCampusId())) {
+                staleReasons.add("CAMPUS_GRANT_REVOKED");
+            }
+            TaskAndClosureTargetLookupPort taskLookup = taskAndClosureLookupProvider.getIfAvailable();
+            Optional<TaskTargetSnapshot> liveOpt =
+                    taskLookup == null
+                            ? Optional.empty()
+                            : taskLookup.findTaskTarget(confirmation.getTargetRef());
+            if (liveOpt.isEmpty() || "CLOSED".equals(liveOpt.get().incidentPhase())) {
+                staleReasons.add("INCIDENT_CLOSED");
+            } else {
+                TaskTargetSnapshot live = liveOpt.get();
+                if (!MUTABLE_TASK_STATUSES.contains(live.status())) {
+                    staleReasons.add("TARGET_TASK_TERMINAL");
+                }
+                if (live.taskVersion() != confirmation.getExpectedTargetVersion()) {
+                    staleReasons.add("TARGET_VERSION_CHANGED");
+                }
+                if (live.incidentVersion() != cancelSnap.incidentVersion()) {
+                    staleReasons.add("INCIDENT_VERSION_CHANGED");
+                }
+            }
+        } else if (ACTION_CLOSE_INCIDENT.equals(actionType)) {
+            ReviewedCloseIncidentSnapshotVO closeSnap =
+                    (ReviewedCloseIncidentSnapshotVO) snapshotObj;
+            if (!actor.hasCampusGrant(closeSnap.incidentCampusId())) {
+                staleReasons.add("CAMPUS_GRANT_REVOKED");
+            }
+            RiskTargetLookupPort lookup = riskTargetLookupProvider.getIfAvailable();
+            Optional<RiskIncidentTargetSnapshot> liveOpt =
+                    lookup == null
+                            ? Optional.empty()
+                            : lookup.findIncidentTarget(confirmation.getTargetRef());
+            if (liveOpt.isEmpty() || "CLOSED".equals(liveOpt.get().phase())) {
+                staleReasons.add("INCIDENT_CLOSED");
+            } else if (liveOpt.get().version() != confirmation.getExpectedTargetVersion()) {
+                staleReasons.add("TARGET_VERSION_CHANGED");
+            }
+            TaskAndClosureTargetLookupPort closureLookup =
+                    taskAndClosureLookupProvider.getIfAvailable();
+            if (closureLookup != null) {
+                Optional<ClosureReadinessSnapshot> readinessOpt =
+                        closureLookup.evaluateClosureReadiness(confirmation.getTargetRef());
+                if (readinessOpt.isPresent()) {
+                    ClosureReadinessSnapshot readiness = readinessOpt.get();
+                    boolean ok =
+                            "ZERO_TASK".equals(closeSnap.payload().mode())
+                                    ? readiness.canCloseZeroTask()
+                                    : readiness.canCloseNormal();
+                    if (!ok) {
+                        staleReasons.add("CLOSURE_PRECONDITION_FAILED");
+                    }
+                }
             }
         } else {
             ReviewedNoticeSnapshotVO noticeSnap = (ReviewedNoticeSnapshotVO) snapshotObj;
@@ -1724,6 +2427,14 @@ public class ActionDraftService {
             return lookup.findIncidentTarget(draft.getTargetRef())
                     .map(inc -> List.of(inc.campusId()));
         }
+        if (isTaskCancellationAction(draft.getActionType())) {
+            TaskAndClosureTargetLookupPort lookup = taskAndClosureLookupProvider.getIfAvailable();
+            if (lookup == null) {
+                return Optional.empty();
+            }
+            return lookup.findTaskTarget(draft.getTargetRef())
+                    .map(task -> List.of(task.incidentCampusId()));
+        }
         NoticeDraftPayloadVO payload = readNoticePayload(latestRev.getPayload());
         return Optional.of(payload.campusIds());
     }
@@ -1737,6 +2448,16 @@ public class ActionDraftService {
             TaskDispatchDraftPayloadVO p = readTaskDispatchPayload(payloadJson);
             return "任务派发草案（" + p.items().size() + " 项）";
         }
+        if (ACTION_CANCEL_TASK.equals(actionType)) {
+            return "任务普通撤销草案";
+        }
+        if (ACTION_CANCEL_AND_WAIVE.equals(actionType)) {
+            return "必办任务撤销并豁免草案";
+        }
+        if (ACTION_CLOSE_INCIDENT.equals(actionType)) {
+            CloseIncidentDraftPayloadVO p = readCloseIncidentPayload(payloadJson);
+            return "ZERO_TASK".equals(p.mode()) ? "事件零任务结案草案" : "事件正常结案草案";
+        }
         NoticeDraftPayloadVO p = readNoticePayload(payloadJson);
         return p.title();
     }
@@ -1748,7 +2469,35 @@ public class ActionDraftService {
         if (ACTION_DISPATCH_TASKS.equals(actionType)) {
             return readTaskDispatchPayload(payloadJson);
         }
+        if (isTaskCancellationAction(actionType)) {
+            return readTaskCancellationPayload(payloadJson);
+        }
+        if (ACTION_CLOSE_INCIDENT.equals(actionType)) {
+            return readCloseIncidentPayload(payloadJson);
+        }
         return readNoticePayload(payloadJson);
+    }
+
+    private TaskTargetSnapshot requireVisibleTask(
+            AuthenticatedActor actor, UUID taskId, String traceId) {
+        TaskAndClosureTargetLookupPort lookup = taskAndClosureLookupProvider.getIfAvailable();
+        Optional<TaskTargetSnapshot> taskOpt =
+                lookup == null ? Optional.empty() : lookup.findTaskTarget(taskId);
+        if (taskOpt.isEmpty() || !actor.hasCampusGrant(taskOpt.get().incidentCampusId())) {
+            if (traceId != null) {
+                auditTrailService.recordAttempt(
+                        traceId,
+                        actor.accountId(),
+                        taskOpt.map(TaskTargetSnapshot::incidentCampusId).orElse(null),
+                        "ACCESS_TASK_DRAFT_TARGET",
+                        taskId,
+                        null,
+                        "REJECTED",
+                        ErrorCode.NOT_FOUND);
+            }
+            throw BizException.notFound("协同任务不存在或不在当前管理校区范围内");
+        }
+        return taskOpt.get();
     }
 
     private RiskIncidentTargetSnapshot requireVisibleIncident(
@@ -1863,7 +2612,7 @@ public class ActionDraftService {
                             ? "NEW"
                             : item.mode().trim().toUpperCase(Locale.ROOT);
             if (!VALID_TASK_MODES.contains(mode)) {
-                throw BizException.validationError("S06 任务派发 mode 仅支持 NEW");
+                throw BizException.validationError("任务派发 mode 仅支持 NEW、REASSIGN 或 REPLACE");
             }
             String title = item.title() == null ? "" : item.title().trim();
             if (title.isEmpty() || title.length() > 200) {
@@ -1873,9 +2622,31 @@ public class ActionDraftService {
                     item.requirementDescription() == null
                             ? ""
                             : item.requirementDescription().trim();
-            if (reqDesc.isEmpty() || reqDesc.length() > 500) {
+            if ("NEW".equals(mode) && (reqDesc.isEmpty() || reqDesc.length() > 500)) {
                 throw BizException.validationError(
-                        "事项说明 requirementDescription 长度必须为 1–500 字符");
+                        "新派任务事项说明 requirementDescription 长度必须为 1–500 字符");
+            }
+            if (reqDesc.length() > 500) {
+                throw BizException.validationError("事项说明 requirementDescription 长度不能超过 500 字符");
+            }
+            UUID targetTaskId = item.targetTaskId();
+            Long expectedTaskVersion = item.expectedTaskVersion();
+            String reason = trimToNull(item.reason());
+            if ("NEW".equals(mode)) {
+                if (targetTaskId != null) {
+                    throw BizException.validationError("NEW 模式任务项不能指定 targetTaskId");
+                }
+            } else {
+                if (targetTaskId == null) {
+                    throw BizException.validationError(mode + " 模式任务项必须提供 targetTaskId");
+                }
+                if (expectedTaskVersion == null || expectedTaskVersion < 1L) {
+                    throw BizException.validationError(
+                            mode + " 模式任务项必须提供有效的 expectedTaskVersion (>= 1)");
+                }
+                if (reason == null || reason.length() > 500) {
+                    throw BizException.validationError(mode + " 模式任务项必须提供 1–500 字符的 reason");
+                }
             }
             if (item.assigneeId() == null) {
                 throw BizException.validationError("每项任务必须指定负责人 assigneeId");
@@ -1891,13 +2662,152 @@ public class ActionDraftService {
                             itemId,
                             mode,
                             title,
-                            reqDesc,
+                            reqDesc.isEmpty() ? title : reqDesc,
                             item.required() == null || item.required(),
                             item.assigneeId(),
-                            criteria));
+                            criteria,
+                            targetTaskId,
+                            expectedTaskVersion,
+                            reason));
         }
 
         return new TaskDispatchDraftPayloadVO(note, List.copyOf(normalizedItems));
+    }
+
+    private TaskCancellationDraftPayloadVO normalizeAndValidateTaskCancellationPayload(
+            String actionType, TaskTargetSnapshot task, JsonNode payloadNode) {
+        if (payloadNode == null || payloadNode.isNull() || !payloadNode.isObject()) {
+            throw BizException.validationError(actionType + " 的 payload 必须为 JSON 对象");
+        }
+        TaskCancellationDraftPayloadVO raw;
+        try {
+            raw = objectMapper.treeToValue(payloadNode, TaskCancellationDraftPayloadVO.class);
+        } catch (Exception ex) {
+            throw BizException.validationError(actionType + " 的 payload 格式无效");
+        }
+        UUID incidentId = raw.incidentId() == null ? task.incidentId() : raw.incidentId();
+        if (!incidentId.equals(task.incidentId())) {
+            throw BizException.validationError("payload.incidentId 与目标任务实际所属事件不一致");
+        }
+        Long expectedIncidentVersion = raw.expectedIncidentVersion();
+        if (expectedIncidentVersion == null || expectedIncidentVersion < 1L) {
+            throw BizException.validationError("必须提供有效的 expectedIncidentVersion (>= 1)");
+        }
+        String reason = raw.reason() == null ? "" : raw.reason().trim();
+        if (reason.isEmpty() || reason.length() > 1000) {
+            throw BizException.validationError("撤销理由 reason 长度必须为 1–1000 字符");
+        }
+        String waiverReason = trimToNull(raw.waiverReason());
+        if (ACTION_CANCEL_AND_WAIVE.equals(actionType)) {
+            if (waiverReason == null || waiverReason.length() > 1000) {
+                throw BizException.validationError(
+                        "必办事项撤销并豁免（CANCEL_AND_WAIVE）必须填写 1–1000 字符的豁免理由 waiverReason");
+            }
+        } else {
+            waiverReason = null;
+        }
+        return new TaskCancellationDraftPayloadVO(
+                incidentId, expectedIncidentVersion, reason, waiverReason);
+    }
+
+    private CloseIncidentDraftPayloadVO normalizeAndValidateCloseIncidentPayload(
+            AuthenticatedActor actor, JsonNode payloadNode) {
+        if (payloadNode == null || payloadNode.isNull() || !payloadNode.isObject()) {
+            throw BizException.validationError("CLOSE_INCIDENT 的 payload 必须为 JSON 对象");
+        }
+        CloseIncidentDraftPayloadVO raw;
+        try {
+            raw = objectMapper.treeToValue(payloadNode, CloseIncidentDraftPayloadVO.class);
+        } catch (Exception ex) {
+            throw BizException.validationError("CLOSE_INCIDENT 的 payload 格式无效");
+        }
+        String mode = raw.mode() == null ? "" : raw.mode().trim().toUpperCase(Locale.ROOT);
+        if (!VALID_CLOSURE_MODES.contains(mode)) {
+            throw BizException.validationError("结案模式 mode 必须为 NORMAL 或 ZERO_TASK");
+        }
+        String conclusion = raw.conclusion() == null ? "" : raw.conclusion().trim();
+        if (conclusion.isEmpty() || conclusion.length() > 2000) {
+            throw BizException.validationError("结案结论 conclusion 长度必须为 1–2000 字符");
+        }
+        String noTaskReason = trimToNull(raw.noTaskReason());
+        if ("ZERO_TASK".equals(mode)) {
+            if (noTaskReason == null || noTaskReason.length() > 1000) {
+                throw BizException.validationError("零任务结案必须提供 1–1000 字符的无需派发理由 noTaskReason");
+            }
+        } else {
+            noTaskReason = null;
+        }
+
+        List<ClosureEvidenceRefVO> normalizedEvidence = new ArrayList<>();
+        if (raw.verifiedEvidenceRefs() != null) {
+            if (raw.verifiedEvidenceRefs().size() > 20) {
+                throw BizException.validationError("核实材料摘要 verifiedEvidenceRefs 最多 20 项");
+            }
+            for (ClosureEvidenceRefVO ref : raw.verifiedEvidenceRefs()) {
+                if (ref == null) {
+                    continue;
+                }
+                String title = ref.title() == null ? "" : ref.title().trim();
+                String summary = ref.summary() == null ? "" : ref.summary().trim();
+                if (title.isEmpty() || title.length() > 200) {
+                    throw BizException.validationError("每条核实材料必须提供 1–200 字符的 title");
+                }
+                if (summary.isEmpty() || summary.length() > 1000) {
+                    throw BizException.validationError("每条核实材料必须提供 1–1000 字符的 summary");
+                }
+                String refType = trimToNull(ref.refType());
+                normalizedEvidence.add(
+                        new ClosureEvidenceRefVO(
+                                title, summary, refType == null ? "FIELD_VERIFICATION" : refType, ref.refId()));
+            }
+        }
+
+        List<UUID> normalizedAttachments = new ArrayList<>();
+        if (raw.attachmentIds() != null && !raw.attachmentIds().isEmpty()) {
+            Set<UUID> dedup = new LinkedHashSet<>();
+            for (UUID fid : raw.attachmentIds()) {
+                if (fid != null) {
+                    dedup.add(fid);
+                }
+            }
+            if (dedup.size() > 10) {
+                throw BizException.validationError("单次结案最多关联 10 个核实证据附件");
+            }
+            FileAssetService fileAssetService = fileAssetServiceProvider.getIfAvailable();
+            if (fileAssetService == null) {
+                throw BizException.validationError("受控文件服务不可用，无法校验核实附件");
+            }
+            for (UUID fileId : dedup) {
+                FileAssetSnapshot asset =
+                        fileAssetService
+                                .findSnapshot(fileId)
+                                .orElseThrow(() -> BizException.notFound("核实证据附件不存在: " + fileId));
+                if (!FileAssetService.VALIDATION_STATUS_PASSED.equals(asset.validationStatus())) {
+                    throw BizException.validationError("核实证据附件未通过安全校验: " + fileId);
+                }
+                if (asset.purpose() != FilePurpose.VERIFICATION_EVIDENCE) {
+                    throw BizException.validationError("结案附件用途必须为 VERIFICATION_EVIDENCE");
+                }
+                if (!actor.accountId().equals(asset.uploaderId())) {
+                    throw BizException.notFound("核实证据附件不存在或无权关联: " + fileId);
+                }
+                normalizedAttachments.add(fileId);
+            }
+        }
+
+        if ("ZERO_TASK".equals(mode)
+                && normalizedEvidence.isEmpty()
+                && normalizedAttachments.isEmpty()) {
+            throw BizException.validationError(
+                    "零任务结案必须至少提供一项核实材料摘要（verifiedEvidenceRefs）或核实证据附件（attachmentIds）");
+        }
+
+        return new CloseIncidentDraftPayloadVO(
+                mode,
+                conclusion,
+                noTaskReason,
+                List.copyOf(normalizedEvidence),
+                List.copyOf(normalizedAttachments));
     }
 
     private List<DraftCitationInputVO> normalizeCitationInputs(List<DraftCitationInputVO> raw) {
@@ -1979,6 +2889,40 @@ public class ActionDraftService {
         return TokenDigester.sha256Hex(canonical);
     }
 
+    private String computeTaskCancellationReviewedDigest(
+            String actionType,
+            UUID taskId,
+            long expectedTaskVersion,
+            long expectedIncidentVersion,
+            ReviewedTaskCancellationSnapshotVO snapshot) {
+        String canonical =
+                "REVIEW_CANCEL:v1|"
+                        + actionType
+                        + "|"
+                        + taskId
+                        + "|"
+                        + expectedTaskVersion
+                        + "|"
+                        + expectedIncidentVersion
+                        + "|"
+                        + writeJson(snapshot);
+        return TokenDigester.sha256Hex(canonical);
+    }
+
+    private String computeCloseIncidentReviewedDigest(
+            UUID incidentId, long expectedTargetVersion, CloseIncidentDraftPayloadVO payload) {
+        String canonical =
+                "REVIEW_CLOSE:v1|"
+                        + ACTION_CLOSE_INCIDENT
+                        + "|"
+                        + incidentId
+                        + "|"
+                        + expectedTargetVersion
+                        + "|"
+                        + writeJson(payload);
+        return TokenDigester.sha256Hex(canonical);
+    }
+
     private void requireAuthorizedCampusesWithAttempt(
             AuthenticatedActor actor,
             List<UUID> campusIds,
@@ -2005,7 +2949,13 @@ public class ActionDraftService {
 
     private static boolean isIncidentScopedAction(String actionType) {
         return ACTION_SET_RISK_LEVEL.equals(actionType)
-                || ACTION_DISPATCH_TASKS.equals(actionType);
+                || ACTION_DISPATCH_TASKS.equals(actionType)
+                || ACTION_CLOSE_INCIDENT.equals(actionType);
+    }
+
+    private static boolean isTaskCancellationAction(String actionType) {
+        return ACTION_CANCEL_TASK.equals(actionType)
+                || ACTION_CANCEL_AND_WAIVE.equals(actionType);
     }
 
     private static boolean hasAllCampusGrants(AuthenticatedActor actor, List<UUID> campusIds) {
@@ -2019,9 +2969,14 @@ public class ActionDraftService {
         String normalized = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
         if (!NoticeAudienceResolver.ACTION_PUBLISH_NOTICE.equals(normalized)
                 && !ACTION_SET_RISK_LEVEL.equals(normalized)
-                && !ACTION_DISPATCH_TASKS.equals(normalized)) {
+                && !ACTION_DISPATCH_TASKS.equals(normalized)
+                && !ACTION_CANCEL_TASK.equals(normalized)
+                && !ACTION_CANCEL_AND_WAIVE.equals(normalized)
+                && !ACTION_CLOSE_INCIDENT.equals(normalized)) {
             throw BizException.validationError(
-                    "当前仅支持 actionType = PUBLISH_NOTICE、SET_RISK_LEVEL 或 DISPATCH_TASKS");
+                    "不支持的 actionType："
+                            + raw
+                            + "（仅支持 PUBLISH_NOTICE、SET_RISK_LEVEL、DISPATCH_TASKS、CANCEL_TASK、CANCEL_AND_WAIVE 或 CLOSE_INCIDENT）");
         }
         return normalized;
     }
@@ -2155,6 +3110,38 @@ public class ActionDraftService {
             return objectMapper.readValue(json, ReviewedTaskDispatchSnapshotVO.class);
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to deserialize task dispatch snapshot", ex);
+        }
+    }
+
+    private TaskCancellationDraftPayloadVO readTaskCancellationPayload(String json) {
+        try {
+            return objectMapper.readValue(json, TaskCancellationDraftPayloadVO.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to deserialize task cancellation payload", ex);
+        }
+    }
+
+    private ReviewedTaskCancellationSnapshotVO readTaskCancellationSnapshot(String json) {
+        try {
+            return objectMapper.readValue(json, ReviewedTaskCancellationSnapshotVO.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to deserialize task cancellation snapshot", ex);
+        }
+    }
+
+    private CloseIncidentDraftPayloadVO readCloseIncidentPayload(String json) {
+        try {
+            return objectMapper.readValue(json, CloseIncidentDraftPayloadVO.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to deserialize close incident payload", ex);
+        }
+    }
+
+    private ReviewedCloseIncidentSnapshotVO readCloseIncidentSnapshot(String json) {
+        try {
+            return objectMapper.readValue(json, ReviewedCloseIncidentSnapshotVO.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to deserialize close incident snapshot", ex);
         }
     }
 

@@ -37,6 +37,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '智能草案与任务派发' },
       },
       {
+        path: 'closure',
+        name: 'closure',
+        component: () => import('@/views/ClosureAndReviewView.vue'),
+        meta: { title: '任务验收与人工结案' },
+      },
+      {
         path: 'knowledge',
         name: 'knowledge',
         component: () => import('@/views/KnowledgeView.vue'),

@@ -50,6 +50,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
@@ -74,6 +76,7 @@ public class IncidentService {
     private final ReportSupplementMapper supplementMapper;
     private final RiskDecisionMapper riskDecisionMapper;
     private final ActionDraftService actionDraftService;
+    private final ObjectProvider<IncidentClosureService> closureServiceProvider;
     private final NoticeLookupService noticeLookupService;
     private final IdentityAuthorizationService authorizationService;
     private final CommandReceiptService commandReceiptService;
@@ -96,12 +99,46 @@ public class IncidentService {
             TransactionOperations transactionOperations,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(
+                incidentMapper,
+                linkMapper,
+                attachmentMapper,
+                supplementMapper,
+                riskDecisionMapper,
+                actionDraftService,
+                null,
+                noticeLookupService,
+                authorizationService,
+                commandReceiptService,
+                auditTrailService,
+                transactionOperations,
+                objectMapper,
+                clock);
+    }
+
+    @Autowired
+    public IncidentService(
+            IncidentMapper incidentMapper,
+            ReportIncidentLinkMapper linkMapper,
+            ReportAttachmentMapper attachmentMapper,
+            ReportSupplementMapper supplementMapper,
+            RiskDecisionMapper riskDecisionMapper,
+            ActionDraftService actionDraftService,
+            ObjectProvider<IncidentClosureService> closureServiceProvider,
+            NoticeLookupService noticeLookupService,
+            IdentityAuthorizationService authorizationService,
+            CommandReceiptService commandReceiptService,
+            AuditTrailService auditTrailService,
+            TransactionOperations transactionOperations,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.incidentMapper = incidentMapper;
         this.linkMapper = linkMapper;
         this.attachmentMapper = attachmentMapper;
         this.supplementMapper = supplementMapper;
         this.riskDecisionMapper = riskDecisionMapper;
         this.actionDraftService = actionDraftService;
+        this.closureServiceProvider = closureServiceProvider;
         this.noticeLookupService = noticeLookupService;
         this.authorizationService = authorizationService;
         this.commandReceiptService = commandReceiptService;
@@ -659,6 +696,14 @@ public class IncidentService {
                                 row.getPrimaryWarningTitle(),
                                 formatNullableUtc(row.getPrimaryWarningFirstPublishedAt()));
 
+        IncidentClosureService closureService =
+                closureServiceProvider == null ? null : closureServiceProvider.getIfAvailable();
+        IncidentClosureService.IncidentClosureEnrichment enrichment =
+                closureService == null
+                        ? new IncidentClosureService.IncidentClosureEnrichment(
+                                List.of(), List.of(), null, null)
+                        : closureService.buildEnrichment(row.getIncidentId());
+
         return new IncidentDetailResponse(
                 row.getIncidentId(),
                 row.getCampusId(),
@@ -677,7 +722,11 @@ public class IncidentService {
                 row.getRelationKind(),
                 row.getVersion() == null ? 1L : row.getVersion(),
                 linkedReports,
-                riskDecisions);
+                riskDecisions,
+                enrichment.requirements(),
+                enrichment.tasks(),
+                enrichment.closure(),
+                enrichment.closureReadiness());
     }
 
     static IncidentSummaryVO toIncidentSummary(IncidentSummaryRow row) {

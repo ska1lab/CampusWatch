@@ -3,14 +3,19 @@ package com.campuswatch.module.incident.controller;
 import com.campuswatch.framework.common.security.AuthenticatedActor;
 import com.campuswatch.framework.web.security.CurrentActor;
 import com.campuswatch.framework.web.trace.TraceIdFilter;
+import com.campuswatch.module.incident.controller.vo.ExecuteIncidentClosureRequest;
+import com.campuswatch.module.incident.controller.vo.ExecuteIncidentClosureResponse;
 import com.campuswatch.module.incident.controller.vo.ExecuteRiskDecisionRequest;
 import com.campuswatch.module.incident.controller.vo.ExecuteRiskDecisionResponse;
 import com.campuswatch.module.incident.controller.vo.ExecuteTaskDispatchRequest;
 import com.campuswatch.module.incident.controller.vo.ExecuteTaskDispatchResponse;
 import com.campuswatch.module.incident.controller.vo.IncidentDetailResponse;
 import com.campuswatch.module.incident.controller.vo.IncidentListResponse;
+import com.campuswatch.module.incident.controller.vo.IncidentTimelineResponse;
 import com.campuswatch.module.incident.controller.vo.UpdatePrimaryWarningRequest;
+import com.campuswatch.module.incident.service.IncidentClosureService;
 import com.campuswatch.module.incident.service.IncidentService;
+import com.campuswatch.module.incident.service.IncidentTimelineService;
 import com.campuswatch.module.incident.service.TaskDispatchService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -34,12 +39,18 @@ public class IncidentController {
 
     private final IncidentService incidentService;
     private final ObjectProvider<TaskDispatchService> taskDispatchServiceProvider;
+    private final ObjectProvider<IncidentClosureService> incidentClosureServiceProvider;
+    private final ObjectProvider<IncidentTimelineService> incidentTimelineServiceProvider;
 
     public IncidentController(
             IncidentService incidentService,
-            ObjectProvider<TaskDispatchService> taskDispatchServiceProvider) {
+            ObjectProvider<TaskDispatchService> taskDispatchServiceProvider,
+            ObjectProvider<IncidentClosureService> incidentClosureServiceProvider,
+            ObjectProvider<IncidentTimelineService> incidentTimelineServiceProvider) {
         this.incidentService = incidentService;
         this.taskDispatchServiceProvider = taskDispatchServiceProvider;
+        this.incidentClosureServiceProvider = incidentClosureServiceProvider;
+        this.incidentTimelineServiceProvider = incidentTimelineServiceProvider;
     }
 
     @GetMapping
@@ -105,5 +116,36 @@ public class IncidentController {
                                 TraceIdFilter.resolveTraceId(httpRequest));
         HttpStatus status = response.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
         return ResponseEntity.status(status).body(response);
+    }
+
+    @PostMapping("/{incidentId}/closures")
+    public ResponseEntity<ExecuteIncidentClosureResponse> executeIncidentClosure(
+            @CurrentActor AuthenticatedActor actor,
+            @PathVariable UUID incidentId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ExecuteIncidentClosureRequest request,
+            HttpServletRequest httpRequest) {
+        ExecuteIncidentClosureResponse response =
+                incidentClosureServiceProvider
+                        .getObject()
+                        .executeClosure(
+                                actor,
+                                incidentId,
+                                request,
+                                idempotencyKey,
+                                TraceIdFilter.resolveTraceId(httpRequest));
+        HttpStatus status = response.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(response);
+    }
+
+    @GetMapping("/{incidentId}/timeline")
+    public IncidentTimelineResponse getIncidentTimeline(
+            @CurrentActor AuthenticatedActor actor,
+            @PathVariable UUID incidentId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return incidentTimelineServiceProvider
+                .getObject()
+                .getIncidentTimeline(actor, incidentId, page, size);
     }
 }

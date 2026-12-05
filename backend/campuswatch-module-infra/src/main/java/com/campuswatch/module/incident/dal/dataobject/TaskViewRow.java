@@ -29,6 +29,11 @@ public class TaskViewRow {
     private String dispatchedByName;
     private Instant dispatchedAt;
     private Long version;
+    private Long assignmentVersion;
+    private UUID cancelConfirmationId;
+    private UUID replacesTaskId;
+    private Instant requirementWaivedAt;
+    private String requirementWaiverReason;
 
     public UUID getTaskId() {
         return taskId;
@@ -228,5 +233,45 @@ public class TaskViewRow {
 
     public void setVersion(Long version) {
         this.version = version;
+    }
+
+    public Long getAssignmentVersion() {
+        return assignmentVersion;
+    }
+
+    public void setAssignmentVersion(Long assignmentVersion) {
+        this.assignmentVersion = assignmentVersion;
+    }
+
+    public UUID getCancelConfirmationId() {
+        return cancelConfirmationId;
+    }
+
+    public void setCancelConfirmationId(UUID cancelConfirmationId) {
+        this.cancelConfirmationId = cancelConfirmationId;
+    }
+
+    public UUID getReplacesTaskId() {
+        return replacesTaskId;
+    }
+
+    public void setReplacesTaskId(UUID replacesTaskId) {
+        this.replacesTaskId = replacesTaskId;
+    }
+
+    public Instant getRequirementWaivedAt() {
+        return requirementWaivedAt;
+    }
+
+    public void setRequirementWaivedAt(Instant requirementWaivedAt) {
+        this.requirementWaivedAt = requirementWaivedAt;
+    }
+
+    public String getRequirementWaiverReason() {
+        return requirementWaiverReason;
+    }
+
+    public void setRequirementWaiverReason(String requirementWaiverReason) {
+        this.requirementWaiverReason = requirementWaiverReason;
     }
 }
