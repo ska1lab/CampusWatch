@@ -94,6 +94,12 @@ function handleEntryClick(label: string, code?: string, path?: string) {
     })
     return
   }
+  if (code === 'MOBILE_MY_TASKS' || path === '/pages/tasks/index') {
+    uni.navigateTo({
+      url: '/pages/tasks/index',
+    })
+    return
+  }
   toast.info(`${label}入口已按当前角色开放（业务流程将在后续切片接入）`)
 }
 
@@ -286,7 +292,7 @@ onMounted(() => {
             <wd-button
               type="primary"
               custom-class="flex-1"
-              @click="handleEntryClick('我的处置任务')"
+              @click="handleEntryClick('我的处置任务', 'MOBILE_MY_TASKS', '/pages/tasks/index')"
             >
               查看本人任务
             </wd-button>

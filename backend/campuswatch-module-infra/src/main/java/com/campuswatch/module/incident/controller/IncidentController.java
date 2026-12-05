@@ -5,13 +5,17 @@ import com.campuswatch.framework.web.security.CurrentActor;
 import com.campuswatch.framework.web.trace.TraceIdFilter;
 import com.campuswatch.module.incident.controller.vo.ExecuteRiskDecisionRequest;
 import com.campuswatch.module.incident.controller.vo.ExecuteRiskDecisionResponse;
+import com.campuswatch.module.incident.controller.vo.ExecuteTaskDispatchRequest;
+import com.campuswatch.module.incident.controller.vo.ExecuteTaskDispatchResponse;
 import com.campuswatch.module.incident.controller.vo.IncidentDetailResponse;
 import com.campuswatch.module.incident.controller.vo.IncidentListResponse;
 import com.campuswatch.module.incident.controller.vo.UpdatePrimaryWarningRequest;
 import com.campuswatch.module.incident.service.IncidentService;
+import com.campuswatch.module.incident.service.TaskDispatchService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,9 +33,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final ObjectProvider<TaskDispatchService> taskDispatchServiceProvider;
 
-    public IncidentController(IncidentService incidentService) {
+    public IncidentController(
+            IncidentService incidentService,
+            ObjectProvider<TaskDispatchService> taskDispatchServiceProvider) {
         this.incidentService = incidentService;
+        this.taskDispatchServiceProvider = taskDispatchServiceProvider;
     }
 
     @GetMapping
@@ -75,6 +83,26 @@ public class IncidentController {
                         request,
                         idempotencyKey,
                         TraceIdFilter.resolveTraceId(httpRequest));
+        HttpStatus status = response.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(response);
+    }
+
+    @PostMapping("/{incidentId}/dispatches")
+    public ResponseEntity<ExecuteTaskDispatchResponse> executeTaskDispatch(
+            @CurrentActor AuthenticatedActor actor,
+            @PathVariable UUID incidentId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ExecuteTaskDispatchRequest request,
+            HttpServletRequest httpRequest) {
+        ExecuteTaskDispatchResponse response =
+                taskDispatchServiceProvider
+                        .getObject()
+                        .executeDispatch(
+                                actor,
+                                incidentId,
+                                request,
+                                idempotencyKey,
+                                TraceIdFilter.resolveTraceId(httpRequest));
         HttpStatus status = response.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
         return ResponseEntity.status(status).body(response);
     }

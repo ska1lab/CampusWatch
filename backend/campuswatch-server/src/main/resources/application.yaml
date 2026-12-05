@@ -50,3 +50,8 @@ campuswatch:
     qa-prompt-version: ${CAMPUSWATCH_KNOWLEDGE_QA_PROMPT_VERSION:qa-grounded-v1}
     qa-min-score: ${CAMPUSWATCH_KNOWLEDGE_QA_MIN_SCORE:0.12}
     qa-sse-chunk-chars: ${CAMPUSWATCH_KNOWLEDGE_QA_SSE_CHUNK_CHARS:24}
+  assistant:
+    mode: ${CAMPUSWATCH_ASSISTANT_MODE:deterministic}
+    model-name: ${CAMPUSWATCH_ASSISTANT_MODEL_NAME:deterministic-assistant-v1}
+    prompt-version: ${CAMPUSWATCH_ASSISTANT_PROMPT_VERSION:assistant-s06-v1}
+    sse-chunk-chars: ${CAMPUSWATCH_ASSISTANT_SSE_CHUNK_CHARS:28}

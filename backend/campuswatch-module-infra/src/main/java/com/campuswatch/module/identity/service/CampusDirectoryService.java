@@ -4,17 +4,22 @@ import com.campuswatch.framework.common.error.BizException;
 import com.campuswatch.framework.common.security.ActorRole;
 import com.campuswatch.framework.common.security.AuthenticatedActor;
 import com.campuswatch.module.identity.controller.vo.CampusListResponse;
+import com.campuswatch.module.identity.controller.vo.CampusResponderListResponse;
+import com.campuswatch.module.identity.controller.vo.CampusResponderVO;
 import com.campuswatch.module.identity.controller.vo.CampusSummaryVO;
+import com.campuswatch.module.identity.dal.AccountMapper;
 import com.campuswatch.module.identity.dal.CampusMapper;
+import com.campuswatch.module.identity.dal.dataobject.AccountDO;
 import com.campuswatch.module.identity.dal.dataobject.CampusDO;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /**
- * Resolves campus lists according to caller role and requested scope (MANAGED / REPORTING / HOME).
+ * Resolves campus lists and eligible campus responders according to caller role and campus grants.
  */
 @Service
 public class CampusDirectoryService {
@@ -24,10 +29,20 @@ public class CampusDirectoryService {
     public static final String SCOPE_HOME = "HOME";
 
     private final CampusMapper campusMapper;
+    private final AccountMapper accountMapper;
 
-    public CampusDirectoryService(CampusMapper campusMapper) {
+    public CampusDirectoryService(CampusMapper campusMapper, AccountMapper accountMapper) {
         this.campusMapper = campusMapper;
+        this.accountMapper = accountMapper;
     }
+
+    public record AccountEligibilitySnapshot(
+            UUID accountId,
+            String login,
+            String displayName,
+            String role,
+            UUID homeCampusId,
+            boolean active) {}
 
     public CampusListResponse listCampuses(AuthenticatedActor actor, String rawScope) {
         String effectiveScope = resolveEffectiveScope(actor.role(), rawScope);
@@ -109,6 +124,66 @@ public class CampusDirectoryService {
                                                 ? 1L
                                                 : c.getDirectoryVersion()))
                 .toList();
+    }
+
+    public CampusResponderListResponse listCampusResponders(
+            AuthenticatedActor actor, UUID campusId) {
+        if (actor == null) {
+            throw BizException.unauthenticated("未检测到有效登录会话");
+        }
+        if (!actor.isDutyAdmin()) {
+            throw BizException.forbidden("仅值班管理员可查询校区合格处置人员目录");
+        }
+        CampusDO campus = campusMapper.selectById(campusId);
+        if (campus == null) {
+            throw BizException.notFound("校区不存在");
+        }
+        if (!actor.hasCampusGrant(campusId)) {
+            throw BizException.forbidden("当前管理员未获该校区的管理授权");
+        }
+        List<CampusResponderVO> items = findEligibleRespondersForCampus(campusId);
+        return new CampusResponderListResponse(
+                campus.getId(),
+                campus.getCode(),
+                campus.getName(),
+                campus.getDirectoryVersion() == null ? 1L : campus.getDirectoryVersion(),
+                items);
+    }
+
+    public List<CampusResponderVO> findEligibleRespondersForCampus(UUID campusId) {
+        if (campusId == null) {
+            return List.of();
+        }
+        return accountMapper
+                .selectActiveRecipients(List.of(campusId), List.of(ActorRole.RESPONDER.name()))
+                .stream()
+                .map(
+                        acc ->
+                                new CampusResponderVO(
+                                        acc.getId(),
+                                        acc.getLogin(),
+                                        acc.getDisplayName(),
+                                        acc.getHomeCampusId(),
+                                        Boolean.TRUE.equals(acc.getActive())))
+                .toList();
+    }
+
+    public Optional<AccountEligibilitySnapshot> findAccountEligibility(UUID accountId) {
+        if (accountId == null) {
+            return Optional.empty();
+        }
+        AccountDO acc = accountMapper.selectById(accountId);
+        if (acc == null) {
+            return Optional.empty();
+        }
+        return Optional.of(
+                new AccountEligibilitySnapshot(
+                        acc.getId(),
+                        acc.getLogin(),
+                        acc.getDisplayName(),
+                        acc.getRole(),
+                        acc.getHomeCampusId(),
+                        Boolean.TRUE.equals(acc.getActive())));
     }
 
     public static CampusSummaryVO toSummary(CampusDO campus) {

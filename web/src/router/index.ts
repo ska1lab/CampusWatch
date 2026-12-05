@@ -31,6 +31,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '事件受理与定级' },
       },
       {
+        path: 'assistant',
+        name: 'assistant',
+        component: () => import('@/views/AssistantDispatchView.vue'),
+        meta: { title: '智能草案与任务派发' },
+      },
+      {
         path: 'knowledge',
         name: 'knowledge',
         component: () => import('@/views/KnowledgeView.vue'),

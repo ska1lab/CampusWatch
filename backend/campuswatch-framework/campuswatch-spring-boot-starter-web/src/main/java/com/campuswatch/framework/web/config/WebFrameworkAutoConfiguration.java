@@ -1,6 +1,7 @@
 package com.campuswatch.framework.web.config;
 
 import com.campuswatch.framework.web.error.GlobalExceptionHandler;
+import com.campuswatch.framework.web.json.JsonCodec;
 import com.campuswatch.framework.web.security.BearerSessionFilter;
 import com.campuswatch.framework.web.security.CurrentActorArgumentResolver;
 import com.campuswatch.framework.web.security.SessionAuthenticator;
@@ -16,6 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Auto-configuration for trace IDs, global error envelopes, UTC clock, and Bearer session security.
@@ -34,6 +36,13 @@ public class WebFrameworkAutoConfiguration implements WebMvcConfigurer {
     @ConditionalOnMissingBean
     public GlobalExceptionHandler globalExceptionHandler() {
         return new GlobalExceptionHandler();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public JsonCodec jsonCodec(ObjectProvider<ObjectMapper> objectMapperProvider) {
+        ObjectMapper mapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
+        return new JsonCodec(mapper);
     }
 
     @Bean

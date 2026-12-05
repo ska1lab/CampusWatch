@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import type { MobileAssistantRunDetail } from '@/api/assistant-model'
 import type {
   ReportDetailResponse,
   ReportProgressResponse,
@@ -7,6 +8,8 @@ import type {
 import { onLoad } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { useToast } from 'wot-design-uni/components/wd-toast'
+import { runMobileReportFollowUp } from '@/api/assistant'
+import { formatMissingFactsDraftReply } from '@/api/assistant-model'
 import {
   addMobileReportSupplement,
   fetchMobileReportDetail,
@@ -47,6 +50,9 @@ const supplementContent = ref('')
 const supplementFiles = ref<UploadedReportFile[]>([])
 const uploading = ref(false)
 const submittingSupplement = ref(false)
+const runningFollowUp = ref(false)
+const followUpPreview = ref('')
+const followUpRun = ref<MobileAssistantRunDetail | null>(null)
 
 const reviewBadge = computed(() =>
   detail.value ? deriveReviewStatusBadge(detail.value.reviewStatus) : null,
@@ -152,6 +158,53 @@ async function handleSubmitSupplement() {
   finally {
     submittingSupplement.value = false
   }
+}
+
+async function handleAskFollowUp() {
+  if (!authStore.accessToken || !detail.value) {
+    return
+  }
+  runningFollowUp.value = true
+  followUpPreview.value = ''
+  try {
+    const res = await runMobileReportFollowUp(
+      authStore.accessToken,
+      {
+        reportId: detail.value.reportId,
+        instruction: '请针对我本人这份上报指出影响判断的缺失现场事实',
+        parentRunId: followUpRun.value?.runId ?? null,
+      },
+      {
+        idempotencyKey: generateMobileIdempotencyKey('mobile-followup'),
+        onPreviewUpdate: (text) => {
+          followUpPreview.value = text
+        },
+      },
+    )
+    followUpRun.value = res.run
+    if (res.run.missingFacts.length > 0) {
+      toast.info(`智能体提示补充 ${res.run.missingFacts.length} 项现场事实`)
+    }
+    else {
+      toast.success('当前上报事实较完整')
+    }
+  }
+  catch (err) {
+    toast.error(err instanceof Error ? err.message : '发起智能体追问失败')
+  }
+  finally {
+    runningFollowUp.value = false
+  }
+}
+
+function handlePrefillFollowUpReply() {
+  if (!followUpRun.value || followUpRun.value.missingFacts.length === 0) {
+    return
+  }
+  const template = formatMissingFactsDraftReply(followUpRun.value.missingFacts)
+  supplementContent.value = supplementContent.value.trim()
+    ? `${supplementContent.value.trim()}\n${template}`
+    : template
 }
 
 onLoad((query) => {
@@ -268,6 +321,72 @@ onLoad((query) => {
             </view>
           </view>
         </view>
+      </wd-card>
+
+      <!-- 智能体针对本人上报的缺失事实追问（严格隔离其他上报人材料） -->
+      <wd-card v-if="allowSupplement" custom-class="!mx-0 !mb-4">
+        <template #title>
+          <view class="flex items-center justify-between gap-2">
+            <text class="text-base font-bold text-slate-900">智能体缺失事实核对</text>
+            <wd-tag type="primary" plain round>
+              仅本人上报
+            </wd-tag>
+          </view>
+        </template>
+
+        <view class="mb-3 text-xs text-slate-500">
+          智能体仅基于您本人提交的上报与补充材料检查影响处置判断的缺失事实，不会访问其他上报人的资料。
+        </view>
+
+        <view
+          v-if="runningFollowUp && followUpPreview"
+          class="mb-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-700"
+        >
+          {{ followUpPreview }}
+        </view>
+
+        <template v-else-if="followUpRun">
+          <view class="mb-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-800">
+            {{ followUpRun.summaryText }}
+          </view>
+          <view v-if="followUpRun.missingFacts.length > 0" class="mb-3 flex flex-col gap-2">
+            <view
+              v-for="mf in followUpRun.missingFacts"
+              :key="mf.field"
+              class="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900"
+            >
+              <view class="font-medium">
+                {{ mf.label }}{{ mf.required ? '（建议必填）' : '（可选）' }}
+              </view>
+              <view class="mt-0.5 text-amber-800">
+                {{ mf.prompt }}
+              </view>
+            </view>
+          </view>
+        </template>
+
+        <template #footer>
+          <view class="flex gap-2">
+            <wd-button
+              type="primary"
+              plain
+              size="small"
+              custom-class="flex-1"
+              :loading="runningFollowUp"
+              @click="handleAskFollowUp"
+            >
+              {{ runningFollowUp ? '核对中...' : '检查待补充事实' }}
+            </wd-button>
+            <wd-button
+              v-if="followUpRun && followUpRun.missingFacts.length > 0"
+              type="warning"
+              size="small"
+              @click="handlePrefillFollowUpReply"
+            >
+              填入补充模板
+            </wd-button>
+          </view>
+        </template>
       </wd-card>
 
       <!-- 追加补充说明或后补照片 -->
