@@ -9,4 +9,29 @@ public record TaskDraftItemVO(
         String requirementDescription,
         Boolean required,
         UUID assigneeId,
-        String acceptanceCriteria) {}
+        String acceptanceCriteria,
+        UUID targetTaskId,
+        Long expectedTaskVersion,
+        String reason) {
+
+    public TaskDraftItemVO(
+            String itemId,
+            String mode,
+            String title,
+            String requirementDescription,
+            Boolean required,
+            UUID assigneeId,
+            String acceptanceCriteria) {
+        this(
+                itemId,
+                mode,
+                title,
+                requirementDescription,
+                required,
+                assigneeId,
+                acceptanceCriteria,
+                null,
+                null,
+                null);
+    }
+}

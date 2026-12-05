@@ -18,16 +18,23 @@ import com.campuswatch.module.incident.controller.vo.ExecuteTaskDispatchResponse
 import com.campuswatch.module.incident.controller.vo.ReportAttachmentVO;
 import com.campuswatch.module.incident.controller.vo.TaskBasisCitationVO;
 import com.campuswatch.module.incident.controller.vo.TaskDetailResponse;
+import com.campuswatch.module.incident.controller.vo.TaskFeedbackVO;
 import com.campuswatch.module.incident.controller.vo.TaskIncidentSummaryVO;
 import com.campuswatch.module.incident.controller.vo.TaskListResponse;
+import com.campuswatch.module.incident.controller.vo.TaskReviewVO;
 import com.campuswatch.module.incident.controller.vo.TaskSummaryVO;
 import com.campuswatch.module.incident.dal.IncidentMapper;
 import com.campuswatch.module.incident.dal.IncidentRequirementMapper;
 import com.campuswatch.module.incident.dal.IncidentTaskMapper;
 import com.campuswatch.module.incident.dal.ReportAttachmentMapper;
+import com.campuswatch.module.incident.dal.TaskFeedbackMapper;
+import com.campuswatch.module.incident.dal.TaskReviewMapper;
+import com.campuswatch.module.incident.dal.dataobject.FeedbackAttachmentRow;
 import com.campuswatch.module.incident.dal.dataobject.IncidentDO;
 import com.campuswatch.module.incident.dal.dataobject.IncidentRequirementDO;
 import com.campuswatch.module.incident.dal.dataobject.IncidentTaskDO;
+import com.campuswatch.module.incident.dal.dataobject.TaskFeedbackRow;
+import com.campuswatch.module.incident.dal.dataobject.TaskReviewRow;
 import com.campuswatch.module.incident.dal.dataobject.TaskViewRow;
 import com.campuswatch.module.tracking.service.AuditTrailService;
 import com.campuswatch.module.tracking.service.CommandReceiptRecord;
@@ -37,6 +44,8 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +53,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
@@ -62,11 +74,15 @@ public class TaskDispatchService {
 
     private static final Set<String> VALID_TASK_STATUSES =
             Set.of("ASSIGNED", "IN_PROGRESS", "SUBMITTED", "ACCEPTED", "CANCELLED");
+    private static final Set<String> MUTABLE_TASK_STATUSES =
+            Set.of("ASSIGNED", "IN_PROGRESS", "SUBMITTED");
 
     private final IncidentMapper incidentMapper;
     private final IncidentRequirementMapper requirementMapper;
     private final IncidentTaskMapper taskMapper;
     private final ReportAttachmentMapper attachmentMapper;
+    private final ObjectProvider<TaskFeedbackMapper> feedbackMapperProvider;
+    private final ObjectProvider<TaskReviewMapper> reviewMapperProvider;
     private final ActionDraftService actionDraftService;
     private final CampusDirectoryService campusDirectoryService;
     private final IdentityAuthorizationService authorizationService;
@@ -76,11 +92,14 @@ public class TaskDispatchService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
+    @Autowired
     public TaskDispatchService(
             IncidentMapper incidentMapper,
             IncidentRequirementMapper requirementMapper,
             IncidentTaskMapper taskMapper,
             ReportAttachmentMapper attachmentMapper,
+            ObjectProvider<TaskFeedbackMapper> feedbackMapperProvider,
+            ObjectProvider<TaskReviewMapper> reviewMapperProvider,
             ActionDraftService actionDraftService,
             CampusDirectoryService campusDirectoryService,
             IdentityAuthorizationService authorizationService,
@@ -93,6 +112,8 @@ public class TaskDispatchService {
         this.requirementMapper = requirementMapper;
         this.taskMapper = taskMapper;
         this.attachmentMapper = attachmentMapper;
+        this.feedbackMapperProvider = feedbackMapperProvider;
+        this.reviewMapperProvider = reviewMapperProvider;
         this.actionDraftService = actionDraftService;
         this.campusDirectoryService = campusDirectoryService;
         this.authorizationService = authorizationService;
@@ -348,6 +369,71 @@ public class TaskDispatchService {
                             + "），整批派发已取消，未生成任何正式任务");
         }
 
+        // Lock any REASSIGN / REPLACE target tasks in deterministic UUID order (global lock order:
+        // incident -> action_confirmation -> incident_task) and verify version/status before writes.
+        Map<UUID, IncidentTaskDO> lockedTargetTasks = new HashMap<>();
+        List<UUID> targetTaskIds =
+                snapshot.selectedItems().stream()
+                        .filter(
+                                item ->
+                                        "REASSIGN".equals(item.mode())
+                                                || "REPLACE".equals(item.mode()))
+                        .map(ReviewedTaskDispatchItemVO::targetTaskId)
+                        .distinct()
+                        .sorted(Comparator.naturalOrder())
+                        .toList();
+        for (UUID targetId : targetTaskIds) {
+            IncidentTaskDO targetTask = taskMapper.selectByIdForUpdate(targetId);
+            if (targetTask == null || !incidentId.equals(targetTask.getIncidentId())) {
+                auditTrailService.recordAttempt(
+                        traceId,
+                        actor.accountId(),
+                        incident.getCampusId(),
+                        OP_DISPATCH_TASKS,
+                        incidentId,
+                        conf.confirmationId(),
+                        "REJECTED",
+                        ErrorCode.STALE_CONFIRMATION);
+                throw BizException.conflict(ErrorCode.STALE_CONFIRMATION, "待改派或接替的目标任务不存在或不属于当前事件");
+            }
+            lockedTargetTasks.put(targetId, targetTask);
+        }
+
+        for (ReviewedTaskDispatchItemVO item : snapshot.selectedItems()) {
+            if ("REASSIGN".equals(item.mode()) || "REPLACE".equals(item.mode())) {
+                IncidentTaskDO targetTask = lockedTargetTasks.get(item.targetTaskId());
+                if (targetTask == null || !MUTABLE_TASK_STATUSES.contains(targetTask.getStatus())) {
+                    auditTrailService.recordAttempt(
+                            traceId,
+                            actor.accountId(),
+                            incident.getCampusId(),
+                            OP_DISPATCH_TASKS,
+                            incidentId,
+                            conf.confirmationId(),
+                            "REJECTED",
+                            ErrorCode.VERSION_CONFLICT);
+                    throw BizException.conflict(
+                            ErrorCode.VERSION_CONFLICT,
+                            "目标任务已进入终态，无法执行 " + item.mode());
+                }
+                if (item.expectedTaskVersion() == null
+                        || !item.expectedTaskVersion().equals(targetTask.getVersion())) {
+                    auditTrailService.recordAttempt(
+                            traceId,
+                            actor.accountId(),
+                            incident.getCampusId(),
+                            OP_DISPATCH_TASKS,
+                            incidentId,
+                            conf.confirmationId(),
+                            "REJECTED",
+                            ErrorCode.STALE_CONFIRMATION);
+                    throw BizException.conflict(
+                            ErrorCode.STALE_CONFIRMATION,
+                            "确认后目标任务版本已变更（当前版本 " + targetTask.getVersion() + "），请刷新并重新确认");
+                }
+            }
+        }
+
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String previousPhase = incident.getPhase();
         String nextPhase = "ACCEPTED".equals(previousPhase) ? "IN_PROGRESS" : previousPhase;
@@ -359,68 +445,195 @@ public class TaskDispatchService {
         }
         long nextIncidentVersion = incident.getVersion() + 1L;
 
-        List<UUID> createdTaskIds = new ArrayList<>(snapshot.selectedItems().size());
+        List<UUID> affectedTaskIds = new ArrayList<>(snapshot.selectedItems().size());
         int ordinal = 2;
         for (ReviewedTaskDispatchItemVO item : snapshot.selectedItems()) {
-            UUID reqId = UUID.randomUUID();
-            IncidentRequirementDO reqDO = new IncidentRequirementDO();
-            reqDO.setId(reqId);
-            reqDO.setIncidentId(incidentId);
-            reqDO.setDescription(item.requirementDescription());
-            reqDO.setRequired(item.required());
-            reqDO.setCreatedAt(now);
-            requirementMapper.insertRequirement(reqDO);
+            String itemMode = item.mode() == null ? "NEW" : item.mode();
+            if ("REASSIGN".equals(itemMode)) {
+                IncidentTaskDO existingTask = lockedTargetTasks.get(item.targetTaskId());
+                String previousStatus = existingTask.getStatus();
+                UUID previousAssigneeId = existingTask.getCurrentAssigneeId();
+                long nextTaskVersion = existingTask.getVersion() + 1L;
+                int updated =
+                        taskMapper.reassignTask(
+                                existingTask.getId(),
+                                existingTask.getVersion(),
+                                item.assigneeId(),
+                                item.title(),
+                                item.acceptanceCriteria(),
+                                conf.confirmationId(),
+                                now);
+                if (updated != 1) {
+                    throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "改派任务时发生并发版本冲突");
+                }
+                affectedTaskIds.add(existingTask.getId());
 
-            UUID taskId = UUID.randomUUID();
-            IncidentTaskDO taskDO = new IncidentTaskDO();
-            taskDO.setId(taskId);
-            taskDO.setIncidentId(incidentId);
-            taskDO.setRequirementId(reqId);
-            taskDO.setTitle(item.title());
-            taskDO.setCurrentAssigneeId(item.assigneeId());
-            taskDO.setStatus(STATUS_ASSIGNED);
-            taskDO.setAcceptanceCriteria(item.acceptanceCriteria());
-            taskDO.setDispatchedAt(now);
-            taskDO.setDispatchedBy(actor.accountId());
-            taskDO.setVersion(1L);
-            taskDO.setSourceDraftItemId(conf.draftId() + ":" + item.itemId());
-            taskDO.setDispatchConfirmationId(conf.confirmationId());
-            taskDO.setUpdatedAt(now);
-            taskMapper.insertTask(taskDO);
-            createdTaskIds.add(taskId);
+                Map<String, Object> reassignAudit = new LinkedHashMap<>();
+                reassignAudit.put("taskId", existingTask.getId().toString());
+                reassignAudit.put("requirementId", existingTask.getRequirementId().toString());
+                reassignAudit.put("title", item.title());
+                reassignAudit.put("previousAssigneeId", previousAssigneeId.toString());
+                reassignAudit.put("newAssigneeId", item.assigneeId().toString());
+                reassignAudit.put("newAssigneeLogin", item.assigneeLogin());
+                reassignAudit.put("reason", item.reason());
+                auditTrailService.recordFact(
+                        "TASK",
+                        existingTask.getId(),
+                        nextTaskVersion,
+                        ordinal++,
+                        "TASK_REASSIGNED",
+                        incident.getCampusId(),
+                        actor.accountId(),
+                        now,
+                        previousStatus,
+                        STATUS_ASSIGNED,
+                        incidentId,
+                        existingTask.getId(),
+                        conf.confirmationId(),
+                        "RESPONDER",
+                        writeJson(reassignAudit));
+            } else if ("REPLACE".equals(itemMode)) {
+                IncidentTaskDO oldTask = lockedTargetTasks.get(item.targetTaskId());
+                String oldStatus = oldTask.getStatus();
+                long oldNextVersion = oldTask.getVersion() + 1L;
 
-            Map<String, Object> taskAudit = new LinkedHashMap<>();
-            taskAudit.put("taskId", taskId.toString());
-            taskAudit.put("requirementId", reqId.toString());
-            taskAudit.put("title", item.title());
-            taskAudit.put("required", item.required());
-            taskAudit.put("assigneeId", item.assigneeId().toString());
-            taskAudit.put("assigneeLogin", item.assigneeLogin());
-            taskAudit.put("sourceDraftItemId", taskDO.getSourceDraftItemId());
-            auditTrailService.recordFact(
-                    "TASK",
-                    taskId,
-                    1L,
-                    ordinal++,
-                    "TASK_DISPATCHED",
-                    incident.getCampusId(),
-                    actor.accountId(),
-                    now,
-                    null,
-                    STATUS_ASSIGNED,
-                    incidentId,
-                    taskId,
-                    conf.confirmationId(),
-                    "RESPONDER",
-                    writeJson(taskAudit));
+                // Cancel old task first to satisfy uq_incident_task_active_requirement partial index
+                int cancelled =
+                        taskMapper.cancelTask(
+                                oldTask.getId(), oldTask.getVersion(), conf.confirmationId(), now);
+                if (cancelled != 1) {
+                    throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "接替派发撤销旧任务时发生并发冲突");
+                }
+
+                Map<String, Object> cancelOldAudit = new LinkedHashMap<>();
+                cancelOldAudit.put("taskId", oldTask.getId().toString());
+                cancelOldAudit.put("requirementId", oldTask.getRequirementId().toString());
+                cancelOldAudit.put("mode", "REPLACE");
+                cancelOldAudit.put("reason", item.reason());
+                auditTrailService.recordFact(
+                        "TASK",
+                        oldTask.getId(),
+                        oldNextVersion,
+                        ordinal++,
+                        "TASK_CANCELLED",
+                        incident.getCampusId(),
+                        actor.accountId(),
+                        now,
+                        oldStatus,
+                        "CANCELLED",
+                        incidentId,
+                        oldTask.getId(),
+                        conf.confirmationId(),
+                        "RESPONDER",
+                        writeJson(cancelOldAudit));
+
+                UUID replacementTaskId = UUID.randomUUID();
+                IncidentTaskDO replacementDO = new IncidentTaskDO();
+                replacementDO.setId(replacementTaskId);
+                replacementDO.setIncidentId(incidentId);
+                replacementDO.setRequirementId(oldTask.getRequirementId());
+                replacementDO.setTitle(item.title());
+                replacementDO.setCurrentAssigneeId(item.assigneeId());
+                replacementDO.setStatus(STATUS_ASSIGNED);
+                replacementDO.setAcceptanceCriteria(item.acceptanceCriteria());
+                replacementDO.setDispatchedAt(now);
+                replacementDO.setDispatchedBy(actor.accountId());
+                replacementDO.setVersion(1L);
+                replacementDO.setAssignmentVersion(1L);
+                replacementDO.setSourceDraftItemId(conf.draftId() + ":" + item.itemId());
+                replacementDO.setDispatchConfirmationId(conf.confirmationId());
+                replacementDO.setReplacesTaskId(oldTask.getId());
+                replacementDO.setUpdatedAt(now);
+                taskMapper.insertTask(replacementDO);
+                affectedTaskIds.add(replacementTaskId);
+
+                Map<String, Object> replaceAudit = new LinkedHashMap<>();
+                replaceAudit.put("taskId", replacementTaskId.toString());
+                replaceAudit.put("requirementId", oldTask.getRequirementId().toString());
+                replaceAudit.put("replacesTaskId", oldTask.getId().toString());
+                replaceAudit.put("title", item.title());
+                replaceAudit.put("required", item.required());
+                replaceAudit.put("assigneeId", item.assigneeId().toString());
+                replaceAudit.put("assigneeLogin", item.assigneeLogin());
+                replaceAudit.put("reason", item.reason());
+                auditTrailService.recordFact(
+                        "TASK",
+                        replacementTaskId,
+                        1L,
+                        ordinal++,
+                        "TASK_DISPATCHED",
+                        incident.getCampusId(),
+                        actor.accountId(),
+                        now,
+                        null,
+                        STATUS_ASSIGNED,
+                        incidentId,
+                        replacementTaskId,
+                        conf.confirmationId(),
+                        "RESPONDER",
+                        writeJson(replaceAudit));
+            } else {
+                UUID reqId = UUID.randomUUID();
+                IncidentRequirementDO reqDO = new IncidentRequirementDO();
+                reqDO.setId(reqId);
+                reqDO.setIncidentId(incidentId);
+                reqDO.setDescription(item.requirementDescription());
+                reqDO.setRequired(item.required());
+                reqDO.setCreatedAt(now);
+                requirementMapper.insertRequirement(reqDO);
+
+                UUID taskId = UUID.randomUUID();
+                IncidentTaskDO taskDO = new IncidentTaskDO();
+                taskDO.setId(taskId);
+                taskDO.setIncidentId(incidentId);
+                taskDO.setRequirementId(reqId);
+                taskDO.setTitle(item.title());
+                taskDO.setCurrentAssigneeId(item.assigneeId());
+                taskDO.setStatus(STATUS_ASSIGNED);
+                taskDO.setAcceptanceCriteria(item.acceptanceCriteria());
+                taskDO.setDispatchedAt(now);
+                taskDO.setDispatchedBy(actor.accountId());
+                taskDO.setVersion(1L);
+                taskDO.setAssignmentVersion(1L);
+                taskDO.setSourceDraftItemId(conf.draftId() + ":" + item.itemId());
+                taskDO.setDispatchConfirmationId(conf.confirmationId());
+                taskDO.setUpdatedAt(now);
+                taskMapper.insertTask(taskDO);
+                affectedTaskIds.add(taskId);
+
+                Map<String, Object> taskAudit = new LinkedHashMap<>();
+                taskAudit.put("taskId", taskId.toString());
+                taskAudit.put("requirementId", reqId.toString());
+                taskAudit.put("title", item.title());
+                taskAudit.put("required", item.required());
+                taskAudit.put("assigneeId", item.assigneeId().toString());
+                taskAudit.put("assigneeLogin", item.assigneeLogin());
+                taskAudit.put("sourceDraftItemId", taskDO.getSourceDraftItemId());
+                auditTrailService.recordFact(
+                        "TASK",
+                        taskId,
+                        1L,
+                        ordinal++,
+                        "TASK_DISPATCHED",
+                        incident.getCampusId(),
+                        actor.accountId(),
+                        now,
+                        null,
+                        STATUS_ASSIGNED,
+                        incidentId,
+                        taskId,
+                        conf.confirmationId(),
+                        "RESPONDER",
+                        writeJson(taskAudit));
+            }
         }
 
         Map<String, Object> batchAudit = new LinkedHashMap<>();
         batchAudit.put("confirmationId", conf.confirmationId().toString());
         batchAudit.put("draftId", conf.draftId().toString());
         batchAudit.put("revisionNo", conf.confirmedRevisionNo());
-        batchAudit.put("taskCount", createdTaskIds.size());
-        batchAudit.put("taskIds", createdTaskIds.stream().map(UUID::toString).toList());
+        batchAudit.put("taskCount", affectedTaskIds.size());
+        batchAudit.put("taskIds", affectedTaskIds.stream().map(UUID::toString).toList());
         auditTrailService.recordFact(
                 "INCIDENT",
                 incidentId,
@@ -445,8 +658,8 @@ public class TaskDispatchService {
         receiptSummary.put("confirmationId", conf.confirmationId().toString());
         receiptSummary.put("incidentPhase", nextPhase);
         receiptSummary.put("incidentVersion", nextIncidentVersion);
-        receiptSummary.put("taskCount", createdTaskIds.size());
-        receiptSummary.put("taskIds", createdTaskIds.stream().map(UUID::toString).toList());
+        receiptSummary.put("taskCount", affectedTaskIds.size());
+        receiptSummary.put("taskIds", affectedTaskIds.stream().map(UUID::toString).toList());
         CommandReceiptRecord receipt =
                 commandReceiptService.recordReceipt(
                         actor.accountId(),
@@ -662,6 +875,8 @@ public class TaskDispatchService {
                                 ? null
                                 : formatUtc(row.getIncidentAcceptedAt()));
 
+        List<TaskFeedbackVO> feedbacks = loadTaskFeedbacks(row.getTaskId());
+
         return new TaskDetailResponse(
                 row.getTaskId(),
                 row.getIncidentId(),
@@ -685,10 +900,67 @@ public class TaskDispatchService {
                 row.getVersion() == null ? 1L : row.getVersion(),
                 incidentSummary,
                 attachments,
-                basisCitations);
+                basisCitations,
+                row.getAssignmentVersion() == null ? 1L : row.getAssignmentVersion(),
+                row.getCancelConfirmationId(),
+                row.getReplacesTaskId(),
+                row.getRequirementWaivedAt() != null,
+                row.getRequirementWaivedAt() == null
+                        ? null
+                        : formatUtc(row.getRequirementWaivedAt()),
+                row.getRequirementWaiverReason(),
+                feedbacks);
     }
 
-    private static TaskSummaryVO toTaskSummary(TaskViewRow row) {
+    private List<TaskFeedbackVO> loadTaskFeedbacks(UUID taskId) {
+        TaskFeedbackMapper fbMapper = feedbackMapperProvider.getIfAvailable();
+        TaskReviewMapper rvMapper = reviewMapperProvider.getIfAvailable();
+        if (fbMapper == null) {
+            return List.of();
+        }
+        List<TaskFeedbackRow> fbRows = fbMapper.selectRowsByTaskId(taskId);
+        if (fbRows.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<ReportAttachmentVO>> attByFeedback =
+                fbMapper.selectAttachmentsByTaskId(taskId).stream()
+                        .collect(
+                                Collectors.groupingBy(
+                                        FeedbackAttachmentRow::getFeedbackId,
+                                        LinkedHashMap::new,
+                                        Collectors.mapping(
+                                                TaskLifecycleService::toFeedbackAttachmentVo,
+                                                Collectors.toList())));
+        Map<UUID, TaskReviewVO> reviewByFeedback =
+                rvMapper == null
+                        ? Map.of()
+                        : rvMapper.selectRowsByTaskId(taskId).stream()
+                                .collect(
+                                        Collectors.toMap(
+                                                TaskReviewRow::getFeedbackId,
+                                                TaskLifecycleService::toReviewVo,
+                                                (a, b) -> a));
+        return fbRows.stream()
+                .map(
+                        fb ->
+                                new TaskFeedbackVO(
+                                        fb.getFeedbackId(),
+                                        fb.getTaskId(),
+                                        fb.getAuthorId(),
+                                        fb.getAuthorName(),
+                                        fb.getKind(),
+                                        fb.getContent(),
+                                        fb.getAssignmentVersion() == null
+                                                ? 1L
+                                                : fb.getAssignmentVersion(),
+                                        fb.getTaskVersion() == null ? 1L : fb.getTaskVersion(),
+                                        formatUtc(fb.getSubmittedAt()),
+                                        attByFeedback.getOrDefault(fb.getFeedbackId(), List.of()),
+                                        reviewByFeedback.get(fb.getFeedbackId())))
+                .toList();
+    }
+
+    static TaskSummaryVO toTaskSummary(TaskViewRow row) {
         return new TaskSummaryVO(
                 row.getTaskId(),
                 row.getIncidentId(),
@@ -710,7 +982,10 @@ public class TaskDispatchService {
                 row.getSourceDraftItemId(),
                 row.getDispatchConfirmationId(),
                 formatUtc(row.getDispatchedAt()),
-                row.getVersion() == null ? 1L : row.getVersion());
+                row.getVersion() == null ? 1L : row.getVersion(),
+                row.getAssignmentVersion() == null ? 1L : row.getAssignmentVersion(),
+                row.getCancelConfirmationId(),
+                row.getReplacesTaskId());
     }
 
     private static String normalizeOptionalStatus(String raw) {

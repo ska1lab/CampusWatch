@@ -19,6 +19,7 @@ public final class ErrorCode {
     public static final String QA_RESOLUTION_NOT_APPLICABLE = "QA_RESOLUTION_NOT_APPLICABLE";
     public static final String INCIDENT_NOT_GRADED = "INCIDENT_NOT_GRADED";
     public static final String RESPONDER_INELIGIBLE = "RESPONDER_INELIGIBLE";
+    public static final String CLOSURE_PRECONDITION_FAILED = "CLOSURE_PRECONDITION_FAILED";
     public static final String TOOL_TIMEOUT = "TOOL_TIMEOUT";
     public static final String LLM_TIMEOUT = "LLM_TIMEOUT";
     public static final String LLM_PROVIDER_ERROR = "LLM_PROVIDER_ERROR";

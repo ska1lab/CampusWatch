@@ -6,6 +6,7 @@ import {
   BellRingIcon,
   BookOpenIcon,
   BotIcon,
+  ClipboardCheckIcon,
   ClipboardListIcon,
   LogInIcon,
   LogOutIcon,
@@ -62,6 +63,12 @@ const navItems: NavItem[] = [
     to: '/assistant',
     label: '智能草案与派发',
     icon: BotIcon,
+  },
+  {
+    name: 'closure',
+    to: '/closure',
+    label: '验收与人工结案',
+    icon: ClipboardCheckIcon,
   },
   {
     name: 'knowledge',

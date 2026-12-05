@@ -1,4 +1,10 @@
 import { http } from '@/api/http'
+import type { TaskSummary } from '@/api/assistant'
+import type {
+  IncidentClosure,
+  IncidentClosureReadiness,
+  IncidentRequirement,
+} from '@/api/closure'
 import { generateIdempotencyKey, type ActionConfirmationResponse, type ActionDraftResponse } from '@/api/notices'
 
 export type ReportReviewStatus = 'PENDING_REVIEW' | 'NEEDS_INFO' | 'ACCEPTED' | 'DECLINED'
@@ -218,6 +224,10 @@ export interface IncidentDetailResponse {
   version: number
   linkedReports: IncidentLinkedReport[]
   riskDecisions: RiskDecision[]
+  requirements?: IncidentRequirement[]
+  tasks?: TaskSummary[]
+  closure?: IncidentClosure | null
+  closureReadiness?: IncidentClosureReadiness | null
 }
 
 export interface UpdatePrimaryWarningRequest {
