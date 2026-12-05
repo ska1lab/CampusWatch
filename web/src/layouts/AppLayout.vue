@@ -9,6 +9,7 @@ import {
   LogInIcon,
   LogOutIcon,
   MenuIcon,
+  MessageSquareQuoteIcon,
   Settings2Icon,
   ShieldCheckIcon,
   XIcon,
@@ -60,6 +61,12 @@ const navItems: NavItem[] = [
     to: '/knowledge',
     label: '公开知识库',
     icon: BookOpenIcon,
+  },
+  {
+    name: 'qa',
+    to: '/qa',
+    label: '可追溯问答',
+    icon: MessageSquareQuoteIcon,
   },
   {
     name: 'environment',

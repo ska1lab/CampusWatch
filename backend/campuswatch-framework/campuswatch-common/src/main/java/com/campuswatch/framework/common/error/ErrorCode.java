@@ -16,6 +16,9 @@ public final class ErrorCode {
     public static final String STALE_CONFIRMATION = "STALE_CONFIRMATION";
     public static final String ACK_NOT_REQUIRED = "ACK_NOT_REQUIRED";
     public static final String INDEX_NOT_READY = "INDEX_NOT_READY";
+    public static final String QA_RESOLUTION_NOT_APPLICABLE = "QA_RESOLUTION_NOT_APPLICABLE";
+    public static final String LLM_TIMEOUT = "LLM_TIMEOUT";
+    public static final String LLM_PROVIDER_ERROR = "LLM_PROVIDER_ERROR";
     public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
 
     private ErrorCode() {}

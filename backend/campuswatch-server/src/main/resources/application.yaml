@@ -45,3 +45,8 @@ campuswatch:
     embedding-dimensions: ${PGVECTOR_DIMENSIONS:1536}
     max-chunk-chars: ${CAMPUSWATCH_KNOWLEDGE_MAX_CHUNK_CHARS:500}
     chunk-overlap-chars: ${CAMPUSWATCH_KNOWLEDGE_CHUNK_OVERLAP_CHARS:60}
+    qa-mode: ${CAMPUSWATCH_KNOWLEDGE_QA_MODE:deterministic}
+    qa-model-name: ${CAMPUSWATCH_KNOWLEDGE_QA_MODEL_NAME:deterministic-grounded-qa-v1}
+    qa-prompt-version: ${CAMPUSWATCH_KNOWLEDGE_QA_PROMPT_VERSION:qa-grounded-v1}
+    qa-min-score: ${CAMPUSWATCH_KNOWLEDGE_QA_MIN_SCORE:0.12}
+    qa-sse-chunk-chars: ${CAMPUSWATCH_KNOWLEDGE_QA_SSE_CHUNK_CHARS:24}

@@ -51,6 +51,7 @@
 | [notices.md](./notices.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 人工草案修订、确认凭据回执、定向通知发布与个人消息中心已读/收悉接口（S02） |
 | [knowledge.md](./knowledge.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 受控文件上传下载、公开知识来源与版本审核、pgvector 索引重试、范围过滤检索与条款定位接口（S03） |
 | [reports-incidents.md](./reports-incidents.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 现场上报与补充、本人进度摘要、管理员审核归并、事件详情、主预警核定与人工确认风险定级/调级接口（S04） |
+| [qa.md](./qa.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 带逐项原文引用的问答（SSE/JSON 双模式与断流恢复）、缺事实追问、证据不足、有效条款冲突并列展示与管理员人工采信接口（S05） |
 
 ## 4. 待冻结的业务契约
 
