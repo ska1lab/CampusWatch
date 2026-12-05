@@ -246,6 +246,21 @@ public class NoticeDeliveryService {
             throw BizException.conflict(
                     ErrorCode.STALE_CONFIRMATION, "草案已被更新或驳回，请重新核对并确认");
         }
+        if (actionDraftService.hasInvalidCriticalCitations(
+                conf.draftId(), conf.confirmedRevisionNo())) {
+            auditTrailService.recordAttempt(
+                    traceId,
+                    actor.accountId(),
+                    singleCampus,
+                    OP_PUBLISH_DELIVERY,
+                    noticeId,
+                    conf.confirmationId(),
+                    "REJECTED",
+                    ErrorCode.STALE_CONFIRMATION);
+            throw BizException.conflict(
+                    ErrorCode.STALE_CONFIRMATION,
+                    "确认凭据依赖的关键条款已失效或发生实质变更，请重新检索现行预案、修订草案并重新确认");
+        }
 
         try {
             identityAuthorizationService.requireAllAdminCampusGrants(

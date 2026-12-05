@@ -15,6 +15,9 @@ public class ActionDraftDO {
     private Long version;
     private Instant createdAt;
     private Instant updatedAt;
+    private UUID dismissedBy;
+    private Instant dismissedAt;
+    private String dismissReason;
 
     public UUID getId() {
         return id;
@@ -102,5 +105,29 @@ public class ActionDraftDO {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public UUID getDismissedBy() {
+        return dismissedBy;
+    }
+
+    public void setDismissedBy(UUID dismissedBy) {
+        this.dismissedBy = dismissedBy;
+    }
+
+    public Instant getDismissedAt() {
+        return dismissedAt;
+    }
+
+    public void setDismissedAt(Instant dismissedAt) {
+        this.dismissedAt = dismissedAt;
+    }
+
+    public String getDismissReason() {
+        return dismissReason;
+    }
+
+    public void setDismissReason(String dismissReason) {
+        this.dismissReason = dismissReason;
     }
 }

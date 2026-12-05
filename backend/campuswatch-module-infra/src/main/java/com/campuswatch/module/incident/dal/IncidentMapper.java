@@ -78,6 +78,21 @@ public interface IncidentMapper {
             @Param("currentRisk") String currentRisk,
             @Param("updatedAt") Instant updatedAt);
 
+    @Update(
+            """
+            UPDATE incident
+            SET phase = #{nextPhase},
+                version = version + 1,
+                updated_at = #{updatedAt}
+            WHERE id = #{id}
+              AND version = #{expectedVersion}
+            """)
+    int transitionPhase(
+            @Param("id") UUID id,
+            @Param("expectedVersion") long expectedVersion,
+            @Param("nextPhase") String nextPhase,
+            @Param("updatedAt") Instant updatedAt);
+
     @Select(
             """
             SELECT inc.id AS incident_id,

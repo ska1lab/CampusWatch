@@ -72,4 +72,30 @@ public interface ReportAttachmentMapper {
             WHERE ra.asset_id = #{assetId}
             """)
     List<UUID> selectRelatedCampusIdsByAssetId(@Param("assetId") UUID assetId);
+
+    @Select(
+            """
+            SELECT DISTINCT ril.incident_id
+            FROM report_attachment ra
+            INNER JOIN report_incident_link ril ON ril.report_id = ra.report_id AND ril.valid_to IS NULL
+            WHERE ra.asset_id = #{assetId}
+            """)
+    List<UUID> selectRelatedIncidentIdsByAssetId(@Param("assetId") UUID assetId);
+
+    @Select(
+            """
+            SELECT ra.report_id,
+                   ra.supplement_id,
+                   ra.asset_id AS file_id,
+                   fa.original_filename,
+                   fa.media_type,
+                   fa.size,
+                   ra.created_at
+            FROM report_attachment ra
+            INNER JOIN report_incident_link ril ON ril.report_id = ra.report_id AND ril.valid_to IS NULL
+            INNER JOIN file_asset fa ON fa.id = ra.asset_id
+            WHERE ril.incident_id = #{incidentId}
+            ORDER BY ra.created_at ASC, ra.id ASC
+            """)
+    List<ReportAttachmentRow> selectByIncidentId(@Param("incidentId") UUID incidentId);
 }

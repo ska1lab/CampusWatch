@@ -9,7 +9,10 @@ import com.campuswatch.framework.common.error.BizException;
 import com.campuswatch.framework.common.security.ActorRole;
 import com.campuswatch.framework.common.security.AuthenticatedActor;
 import com.campuswatch.module.identity.controller.vo.CampusListResponse;
+import com.campuswatch.module.identity.controller.vo.CampusResponderListResponse;
+import com.campuswatch.module.identity.dal.AccountMapper;
 import com.campuswatch.module.identity.dal.CampusMapper;
+import com.campuswatch.module.identity.dal.dataobject.AccountDO;
 import com.campuswatch.module.identity.dal.dataobject.CampusDO;
 import com.campuswatch.module.identity.service.CampusDirectoryService;
 import java.time.Instant;
@@ -25,12 +28,14 @@ class CampusDirectoryServiceTest {
     private static final UUID WEST_ID = UUID.fromString("11111111-1111-4111-8111-000000000002");
 
     private CampusMapper campusMapper;
+    private AccountMapper accountMapper;
     private CampusDirectoryService service;
 
     @BeforeEach
     void setUp() {
         campusMapper = mock(CampusMapper.class);
-        service = new CampusDirectoryService(campusMapper);
+        accountMapper = mock(AccountMapper.class);
+        service = new CampusDirectoryService(campusMapper, accountMapper);
     }
 
     @Test
@@ -104,6 +109,41 @@ class CampusDirectoryServiceTest {
         assertThatThrownBy(() -> service.listCampuses(student, "ALL"))
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> assertThat(((BizException) ex).getHttpStatus()).isEqualTo(422));
+    }
+
+    @Test
+    void adminListsEligibleRespondersForGrantedCampusAndIsBlockedFromUnauthorizedCampus() {
+        CampusDO east = campus(EAST_ID, "EAST", "东校区");
+        CampusDO west = campus(WEST_ID, "WEST", "西校区");
+        when(campusMapper.selectById(EAST_ID)).thenReturn(east);
+        when(campusMapper.selectById(WEST_ID)).thenReturn(west);
+
+        AccountDO r1 = new AccountDO();
+        r1.setId(UUID.randomUUID());
+        r1.setLogin("responder.east1");
+        r1.setDisplayName("赵强");
+        r1.setRole("RESPONDER");
+        r1.setHomeCampusId(EAST_ID);
+        r1.setActive(true);
+        when(accountMapper.selectActiveRecipients(List.of(EAST_ID), List.of("RESPONDER")))
+                .thenReturn(List.of(r1));
+
+        AuthenticatedActor eastAdmin =
+                actor(UUID.randomUUID(), ActorRole.DUTY_ADMIN, EAST_ID, Set.of(EAST_ID));
+        CampusResponderListResponse resp = service.listCampusResponders(eastAdmin, EAST_ID);
+        assertThat(resp.campusCode()).isEqualTo("EAST");
+        assertThat(resp.items()).hasSize(1);
+        assertThat(resp.items().get(0).login()).isEqualTo("responder.east1");
+
+        assertThatThrownBy(() -> service.listCampusResponders(eastAdmin, WEST_ID))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getHttpStatus()).isEqualTo(403));
+
+        AuthenticatedActor responder =
+                actor(UUID.randomUUID(), ActorRole.RESPONDER, EAST_ID, Set.of());
+        assertThatThrownBy(() -> service.listCampusResponders(responder, EAST_ID))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getHttpStatus()).isEqualTo(403));
     }
 
     private static AuthenticatedActor actor(
