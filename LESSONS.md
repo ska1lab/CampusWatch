@@ -72,3 +72,8 @@
 - 现象：集成测试中非管理员调用受限接口时返回 500 而非预期的 403。
 - 根因：在记录拒绝尝试时向 `auditTrailService.recordAttempt` 传入了 `DENIED`，违反了 V3 迁移中 `operation_attempt.outcome` 的 `CHECK (outcome IN ('SUCCEEDED', 'REJECTED', 'FAILED'))` 约束。
 - 预防：鉴权拒绝与业务冲突尝试统一写入 `REJECTED`，系统/外部调用异常写入 `FAILED`，并在 PostgreSQL 集成测试中覆盖 403/409 分支。
+
+### 2026-12-05 | backend：assistance 包内 MyBatis 接口标注 @Mapper 触发 ArchUnit 误拦截
+- 现象：`com.campuswatch.module.assistance.dal` 中自有 Mapper 标注 `@Mapper` 后，`ArchitectureGuardTest` 报依赖了包外的 `*Mapper` 类。
+- 根因：`org.apache.ibatis.annotations.Mapper` 位于 `assistance` 包外且简单类名以 `Mapper` 结尾，而 `@MapperScan("com.campuswatch.module.**.dal")` 已自动扫描注册全部接口。
+- 预防：`assistance` 包内 JSON 编解码经 `JsonCodec` 封装，且自有 `dal` 接口依赖 `@MapperScan` 装配、不显式标注 `@Mapper`。
