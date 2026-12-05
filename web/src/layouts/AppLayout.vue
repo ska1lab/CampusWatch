@@ -5,6 +5,7 @@ import {
   ActivityIcon,
   BellRingIcon,
   BookOpenIcon,
+  BotIcon,
   ClipboardListIcon,
   LogInIcon,
   LogOutIcon,
@@ -55,6 +56,12 @@ const navItems: NavItem[] = [
     to: '/incidents',
     label: '事件受理与定级',
     icon: ClipboardListIcon,
+  },
+  {
+    name: 'assistant',
+    to: '/assistant',
+    label: '智能草案与派发',
+    icon: BotIcon,
   },
   {
     name: 'knowledge',
