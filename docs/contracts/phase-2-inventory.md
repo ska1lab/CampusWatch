@@ -50,6 +50,7 @@
 | GET | `/api/v1/reports/{reportId}/progress` | M | 否 | 本人当前所关联事件的进度摘要。 | S04 |
 | POST | `/api/v1/reports/{reportId}/reviews` | W | 否 | 要求补充、不予受理、新建事件受理、归入已有未结事件四选一。 | S04 |
 | POST | `/api/v1/reports/{reportId}/link-corrections` | W | 否 | 说明理由，更正到新建或已有未结事件，核对两侧管理权。 | S08 |
+| GET | `/api/v1/reports/{reportId}/link-history` | W | 否 | S08 增补：具备全部历史关联校区授权的管理员回查归属历史。 | S08 |
 | GET | `/api/v1/incidents` | W | 否 | 授权校区内的受理事件列表。 | S04 |
 | GET | `/api/v1/incidents/{incidentId}` | W | 否 | 管理员查事件详情、状态、等级、任务要求和版本。 | S04 |
 | PUT | `/api/v1/incidents/{incidentId}/primary-warning` | W | 否 | 核实、变更或清除唯一主预警，保留原上报来源。 | S04 |

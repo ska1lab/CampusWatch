@@ -13,6 +13,7 @@ import {
   applyReadReceipt,
   canSubmitAcknowledgement,
   deriveReceiptBadge,
+  resolveDeliveryKindLabel,
   resolveNoticeKindLabel,
 } from '@/api/inbox-model'
 import { buildReportEntryUrl } from '@/api/report-model'
@@ -139,7 +140,7 @@ onLoad((query) => {
           {{ resolveNoticeKindLabel(detail.noticeKind) }}
         </wd-tag>
         <wd-tag type="default" plain round>
-          第 {{ detail.seq }} 次投递 · {{ detail.deliveryKind }}
+          第 {{ detail.seq }} 次投递 · {{ resolveDeliveryKindLabel(detail.deliveryKind) }}
         </wd-tag>
         <wd-tag v-if="detail.needsAck" type="warning" plain round>
           要求主动确认收悉

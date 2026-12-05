@@ -16,6 +16,21 @@
 
 ## 条目
 
+### 2026-12-05 | backend：MockMvc 测试输出包含模拟会话凭据
+- 现象：设置 `printOnlyOnFailure = false` 后，成功请求与登录响应也被打印到测试报告。
+- 根因：该选项关闭了仅在失败时打印的限制，而非关闭请求打印。
+- 预防：涉及登录与 Bearer 会话的集成测试使用 `@AutoConfigureMockMvc(print = MockMvcPrint.NONE)`，并检查生成报告不包含凭据。
+
+### 2026-12-05 | web：格式化后的模板内联多语句无法编译
+- 现象：Prettier 格式化 `@click` 后移除了多语句之间的分号，Vue 构建报表达式语法错误。
+- 根因：模板内联处理器依赖分号，而项目的无分号格式化配置会将其拆为多行。
+- 预防：包含多步操作的模板事件使用具名处理函数，格式化后运行实际构建。
+
+### 2026-12-05 | web：刷新事件页面后队列显示为空
+- 现象：双校区管理员刷新事件页面后，已存在的上报和事件未加载。
+- 根因：页面挂载时会话仍在异步恢复，原监听器仅关注校区变化，未监听管理员身份就绪。
+- 预防：依赖异步恢复身份的页面同时监听授权状态与校区范围，并测试会话恢复后的加载行为。
+
 ### 2026-11-30 | backend：PgVectorStore 未配置 dimensions 导致启动卡死
 - 现象：`spring-boot:run` 卡在 `Initializing PGVectorStore schema`，8080 端口未就绪。
 - 根因：`spring.ai.vectorstore.pgvector.dimensions` 默认为 `-1`，启动时会实时调用 `EmbeddingModel`（外部 OpenAI API）探测维度。

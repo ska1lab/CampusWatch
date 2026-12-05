@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  resolveDeliveryKindLabel,
   applyAckReceipt,
   applyReadReceipt,
   canSubmitAcknowledgement,
@@ -9,6 +10,14 @@ import {
   parseInboxReceiptResponse,
   recalculateInboxCounters,
 } from './inbox-model'
+
+describe('delivery labels', () => {
+  it('distinguishes the original, correction, and withdrawal for recipients', () => {
+    expect(resolveDeliveryKindLabel('INITIAL')).toBe('首次发布')
+    expect(resolveDeliveryKindLabel('CORRECTION')).toBe('更正通知')
+    expect(resolveDeliveryKindLabel('RETRACTION')).toBe('撤回通知')
+  })
+})
 
 const DELIVERY_ID = '99999999-9999-4999-8999-000000000001'
 const NOTICE_ID = '66666666-6666-4666-8666-000000000001'

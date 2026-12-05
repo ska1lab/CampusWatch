@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import ReportLinkCorrection from '@/components/ReportLinkCorrection.vue'
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
@@ -354,6 +355,15 @@ async function openIncidentDetail(incidentId: string) {
   }
 }
 
+function openLinkedIncident(incidentId: string) {
+  activeTab.value = 'incidents'
+  void openIncidentDetail(incidentId)
+}
+
+async function handleCorrectionChanged(reportId: string) {
+  await Promise.all([openReportDetail(reportId), loadReports(), loadIncidents()])
+}
+
 async function handleSubmitReview() {
   if (!selectedReport.value) {
     return
@@ -577,19 +587,14 @@ function handleRiskLevelSelect(value: unknown) {
 }
 
 watch(
-  () => authStore.selectedCampusId,
+  () => [authStore.isDutyAdmin, authStore.selectedCampusId] as const,
   () => {
     if (authStore.isDutyAdmin) {
       void Promise.all([loadReports(), loadIncidents(), loadAvailableWarnings()])
     }
   },
+  { immediate: true },
 )
-
-onMounted(() => {
-  if (authStore.isDutyAdmin) {
-    void Promise.all([loadReports(), loadIncidents(), loadAvailableWarnings()])
-  }
-})
 </script>
 
 <template>
@@ -844,15 +849,19 @@ onMounted(() => {
                 <Button
                   size="sm"
                   variant="outline"
-                  @click="
-                    activeTab = 'incidents';
-                    openIncidentDetail(selectedReport.currentLink.incidentId)
-                  "
+                  @click="openLinkedIncident(selectedReport.currentLink.incidentId)"
                 >
                   打开关联事件
                 </Button>
               </div>
             </div>
+
+            <ReportLinkCorrection
+              v-if="selectedReport.currentLink"
+              :key="`${selectedReport.reportId}-${selectedReport.version}`"
+              :report="selectedReport"
+              @changed="handleCorrectionChanged(selectedReport.reportId)"
+            />
 
             <Separator v-if="canReviewSelectedReport" />
 

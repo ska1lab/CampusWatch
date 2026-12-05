@@ -6,6 +6,7 @@ import { useToast } from 'wot-design-uni/components/wd-toast'
 import { fetchMobileInbox } from '@/api/inbox'
 import {
   deriveReceiptBadge,
+  resolveDeliveryKindLabel,
   resolveNoticeKindLabel,
 } from '@/api/inbox-model'
 import { useMobileAuthStore } from '@/store/auth'
@@ -175,6 +176,9 @@ onShow(() => {
         <view class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <wd-tag :type="item.noticeKind === 'WARNING' ? 'danger' : 'default'" plain>
             {{ resolveNoticeKindLabel(item.noticeKind) }}
+          </wd-tag>
+          <wd-tag v-if="item.deliveryKind !== 'INITIAL'" type="warning" plain>
+            {{ resolveDeliveryKindLabel(item.deliveryKind) }}
           </wd-tag>
           <text>{{ item.campusName }}</text>
           <text>·</text>

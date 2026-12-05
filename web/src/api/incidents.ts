@@ -107,6 +107,52 @@ export interface ReportDetailResponse {
   version: number
 }
 
+export type ReportLinkCorrectionRequest = {
+  expectedReportVersion: number
+  expectedCurrentIncidentId: string
+  reason: string
+} & (
+  | {
+      targetKind: 'EXISTING'
+      targetIncidentId: string
+      targetCampusId: null
+      expectedTargetIncidentVersion: number
+    }
+  | {
+      targetKind: 'NEW'
+      targetIncidentId: null
+      targetCampusId: string
+      expectedTargetIncidentVersion: null
+    }
+)
+
+export interface ReportLinkCorrectionResponse {
+  replayed: boolean
+  receiptId: string
+  reportId: string
+  reportVersion: number
+  previousIncidentId: string
+  incidentId: string
+  linkId: string
+  correctedAt: string
+}
+
+export interface ReportLinkHistoryResponse {
+  reportId: string
+  page: number
+  size: number
+  total: number
+  items: Array<{
+    linkId: string
+    incidentId: string
+    campusId: string
+    validFrom: string
+    validTo: string | null
+    operatorId: string
+    reason: string | null
+  }>
+}
+
 export interface ReviewReportRequest {
   decision: ReportReviewDecision
   expectedVersion: number
@@ -284,6 +330,27 @@ export async function fetchReports(params?: {
 
 export async function fetchReportDetail(reportId: string): Promise<ReportDetailResponse> {
   const response = await http.get<ReportDetailResponse>(`/api/v1/reports/${reportId}`)
+  return response.data
+}
+
+export async function fetchReportLinkHistory(reportId: string, page = 1, size = 100): Promise<ReportLinkHistoryResponse> {
+  const response = await http.get<ReportLinkHistoryResponse>(
+    `/api/v1/reports/${reportId}/link-history`,
+    { params: { page, size } },
+  )
+  return response.data
+}
+
+export async function correctReportLink(
+  reportId: string,
+  payload: ReportLinkCorrectionRequest,
+  idempotencyKey: string,
+): Promise<ReportLinkCorrectionResponse> {
+  const response = await http.post<ReportLinkCorrectionResponse>(
+    `/api/v1/reports/${reportId}/link-corrections`,
+    payload,
+    { headers: { 'Idempotency-Key': idempotencyKey } },
+  )
   return response.data
 }
 

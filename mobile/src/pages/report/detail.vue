@@ -243,6 +243,8 @@ onLoad((query) => {
           <wd-cell title="原提交时间（UTC）" :value="progress.submittedAt" />
           <wd-cell v-if="progress.reviewReason" title="审核说明" :value="progress.reviewReason" />
           <template v-if="progress.linkedIncident">
+            <wd-cell title="当前事件校区" :value="progress.linkedIncident.campusName" />
+            <wd-cell title="当前事件编号" :value="progress.linkedIncident.incidentId" />
             <wd-cell
               title="关联事件阶段"
               :value="resolvePhaseLabel(progress.linkedIncident.phase)"

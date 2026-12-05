@@ -27,6 +27,7 @@ import com.campuswatch.module.incident.controller.vo.ReviewReportResponse;
 import com.campuswatch.module.incident.controller.vo.RiskDecisionVO;
 import com.campuswatch.module.incident.service.IncidentService;
 import com.campuswatch.module.incident.service.ReportService;
+import com.campuswatch.module.incident.service.ReportLinkCorrectionService;
 import com.campuswatch.module.incident.service.ReportService.ReportWriteResult;
 import java.time.Instant;
 import java.util.List;
@@ -62,6 +63,9 @@ class ReportAndIncidentControllerTest {
 
     @MockitoBean
     private ReportService reportService;
+
+    @MockitoBean
+    private ReportLinkCorrectionService correctionService;
 
     @MockitoBean
     private IncidentService incidentService;

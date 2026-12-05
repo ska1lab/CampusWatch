@@ -287,3 +287,11 @@ export function recalculateInboxCounters(items: ReadonlyArray<InboxListItem>): {
 export function resolveNoticeKindLabel(kind: NoticeKind): string {
   return kind === 'WARNING' ? '应急预警' : '校园通知'
 }
+
+export function resolveDeliveryKindLabel(kind: DeliveryKind): string {
+  switch (kind) {
+    case 'INITIAL': return '首次发布'
+    case 'CORRECTION': return '更正通知'
+    case 'RETRACTION': return '撤回通知'
+  }
+}

@@ -31,6 +31,8 @@ import {
   type DeliveryRecipientsResponse,
   type NoticeDeliveriesResponse,
   type NoticeKind,
+  type NoticeDraftPayload,
+  type DeliveryKind,
   type NoticeListItem,
   type PublishNoticeDeliveryResponse,
   type RecipientReceiptFilter,
@@ -110,6 +112,11 @@ const editReason = ref('值班管理员手工拟稿')
 const selectedCampusIds = ref<string[]>([])
 const selectedRoles = ref<ActorRole[]>(['STUDENT_STAFF', 'RESPONDER'])
 const needsAck = ref(true)
+const correctionTarget = ref<{
+  noticeId: string
+  version: number
+  kind: Exclude<DeliveryKind, 'INITIAL'>
+} | null>(null)
 const formValidationError = ref<string | null>(null)
 
 // Draft -> Confirm -> Publish state
@@ -210,6 +217,7 @@ function toggleRole(role: ActorRole, checked: boolean | 'indeterminate') {
 }
 
 function resetDraftWorkspace() {
+  correctionTarget.value = null
   draft.value = null
   confirmation.value = null
   publishResult.value = null
@@ -250,9 +258,9 @@ async function handleSaveDraftOrRevision() {
   composeError.value = null
   composeSuccess.value = null
   try {
-    const payload = {
+    const payload: NoticeDraftPayload = {
       noticeKind: noticeKind.value,
-      deliveryKind: 'INITIAL' as const,
+      deliveryKind: correctionTarget.value?.kind ?? 'INITIAL',
       title: title.value.trim(),
       body: body.value.trim(),
       campusIds: [...selectedCampusIds.value],
@@ -263,6 +271,7 @@ async function handleSaveDraftOrRevision() {
       const created = await createActionDraft(
         {
           actionType: 'PUBLISH_NOTICE',
+          ...(correctionTarget.value ? { targetRef: correctionTarget.value.noticeId } : {}),
           payload,
           editReason: editReason.value.trim() || undefined,
         },
@@ -324,7 +333,7 @@ async function handleConfirmDraft() {
       draft.value.draftId,
       {
         revisionNo: draft.value.currentRevisionNo,
-        expectedTargetVersion: 0,
+        expectedTargetVersion: correctionTarget.value?.version ?? 0,
         reviewedAudienceDigest: draft.value.audiencePreview.audienceDigest,
       },
       generateIdempotencyKey('confirm'),
@@ -376,7 +385,7 @@ async function handlePublishNotice() {
     const response = await publishNoticeDelivery(
       draft.value.targetRef,
       {
-        deliveryKind: 'INITIAL',
+        deliveryKind: draft.value.currentPayload.deliveryKind,
         confirmationId: confirmation.value.confirmationId,
         expectedNoticeVersion: confirmation.value.expectedTargetVersion,
       },
@@ -386,7 +395,7 @@ async function handlePublishNotice() {
     confirmation.value = await getConfirmation(confirmation.value.confirmationId)
     draft.value = await getActionDraft(draft.value.draftId)
     composeSuccess.value = response.replayed
-      ? `幂等重放成功：沿用已有初次投递与回执（${response.receiptId}），未重复投递`
+      ? `幂等重放成功：沿用已有投递与回执（${response.receiptId}），未重复投递`
       : `正式发布成功：已投递给 ${response.delivery.totalRecipients} 名收件人，唯一回执 ${response.receiptId}`
     await loadNotices()
   } catch (error) {
@@ -454,6 +463,27 @@ async function openNoticeDetail(noticeId: string, preferredDeliveryId?: string) 
   }
 }
 
+function startCorrection(kind: Exclude<DeliveryKind, 'INITIAL'>) {
+  const history = noticeDeliveries.value
+  const initial = history?.items.find((item) => item.kind === 'INITIAL')
+  const latest = history?.items[0]
+  if (!history || !initial || !latest) return
+  resetDraftWorkspace()
+  correctionTarget.value = {
+    noticeId: history.notice.noticeId,
+    version: history.notice.version,
+    kind,
+  }
+  noticeKind.value = history.notice.kind
+  selectedCampusIds.value = [...initial.campusIds]
+  selectedRoles.value = [...initial.targetRoles]
+  title.value = `${history.notice.title.slice(0, 190)}${kind === 'CORRECTION' ? '（更正）' : '（撤回）'}`
+  body.value = ''
+  editReason.value = kind === 'CORRECTION' ? '更正通知' : '撤回通知'
+  needsAck.value = true
+  activeTab.value = 'compose'
+}
+
 async function loadDeliveryRecipients(noticeId: string, deliveryId: string) {
   detailLoading.value = true
   detailError.value = null
@@ -471,6 +501,11 @@ async function loadDeliveryRecipients(noticeId: string, deliveryId: string) {
   } finally {
     detailLoading.value = false
   }
+}
+
+function selectDelivery(noticeId: string, deliveryId: string) {
+  selectedDeliveryId.value = deliveryId
+  void loadDeliveryRecipients(noticeId, deliveryId)
 }
 
 async function jumpToPublishedReceipts() {
@@ -584,6 +619,15 @@ onMounted(() => {
           <AlertDescription>{{ composeSuccess }}</AlertDescription>
         </Alert>
 
+        <Alert v-if="correctionTarget">
+          <AlertTitle>{{
+            correctionTarget.kind === 'CORRECTION' ? '更正通知' : '撤回通知'
+          }}</AlertTitle>
+          <AlertDescription
+            >本次沿用首次投递名单；请在正文说明变更，并重新核对与确认。</AlertDescription
+          >
+        </Alert>
+
         <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
           <!-- Left: Manual Draft & Revision Form -->
           <Card>
@@ -604,7 +648,11 @@ onMounted(() => {
               <FieldGroup>
                 <Field>
                   <FieldLabel for="notice-kind">通知类型</FieldLabel>
-                  <Select :model-value="noticeKind" @update:model-value="handleNoticeKindChange">
+                  <Select
+                    :model-value="noticeKind"
+                    :disabled="Boolean(correctionTarget)"
+                    @update:model-value="handleNoticeKindChange"
+                  >
                     <SelectTrigger id="notice-kind">
                       <SelectValue placeholder="选择通知类型" />
                     </SelectTrigger>
@@ -650,6 +698,7 @@ onMounted(() => {
                       <Checkbox
                         :id="`campus-${campus.id}`"
                         :model-value="selectedCampusIds.includes(campus.id)"
+                        :disabled="Boolean(correctionTarget)"
                         @update:model-value="(val) => toggleCampus(campus.id, val)"
                       />
                       <FieldLabel :for="`campus-${campus.id}`">
@@ -670,6 +719,7 @@ onMounted(() => {
                       <Checkbox
                         :id="`role-${roleOption.value}`"
                         :model-value="selectedRoles.includes(roleOption.value)"
+                        :disabled="Boolean(correctionTarget)"
                         @update:model-value="(val) => toggleRole(roleOption.value, val)"
                       />
                       <FieldContent>
@@ -832,7 +882,7 @@ onMounted(() => {
                   @click="handleRefreshDraftPreview"
                 >
                   <RefreshCwIcon data-icon="inline-start" />
-                  刷新实时名单
+                  {{ correctionTarget ? '刷新原投递名单' : '刷新实时名单' }}
                 </Button>
                 <Button
                   variant="secondary"
@@ -1093,6 +1143,13 @@ onMounted(() => {
           </CardHeader>
 
           <CardContent class="flex flex-col gap-4">
+            <div
+              v-if="noticeDeliveries.items[0]?.kind !== 'RETRACTION'"
+              class="flex flex-wrap gap-2"
+            >
+              <Button variant="outline" @click="startCorrection('CORRECTION')">更正通知</Button>
+              <Button variant="outline" @click="startCorrection('RETRACTION')">撤回通知</Button>
+            </div>
             <Alert v-if="detailError" variant="destructive">
               <AlertCircleIcon />
               <AlertTitle>回执加载失败</AlertTitle>
@@ -1114,6 +1171,15 @@ onMounted(() => {
                 </span>
               </div>
               <p class="text-sm text-muted-foreground">{{ delivery.body }}</p>
+              <p class="text-xs text-muted-foreground">{{ delivery.publishedByName }} · {{ delivery.publishedAt }}</p>
+              <div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  @click="selectDelivery(delivery.noticeId, delivery.deliveryId)"
+                  >查看本次名单与回执</Button
+                >
+              </div>
             </div>
 
             <div v-if="deliveryRecipients" class="flex flex-wrap gap-2">

@@ -9,6 +9,7 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface NoticeMapper {
@@ -27,6 +28,12 @@ public interface NoticeMapper {
             WHERE id = #{id}
             """)
     NoticeDO selectById(@Param("id") UUID id);
+
+    @Select("SELECT * FROM notice WHERE id = #{id} FOR UPDATE")
+    NoticeDO selectByIdForUpdate(@Param("id") UUID id);
+
+    @Update("UPDATE notice SET version = version + 1 WHERE id = #{id} AND version = #{version}")
+    int bumpVersion(@Param("id") UUID id, @Param("version") long version);
 
     @Select(
             """
