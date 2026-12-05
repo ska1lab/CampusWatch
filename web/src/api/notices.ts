@@ -2,7 +2,7 @@ import { http } from '@/api/http'
 import type { ActorRole } from '@/api/auth'
 
 export type NoticeKind = 'WARNING' | 'GENERAL'
-export type DeliveryKind = 'INITIAL'
+export type DeliveryKind = 'INITIAL' | 'CORRECTION' | 'RETRACTION'
 export type DraftStatus = 'DRAFT' | 'CONFIRMED' | 'EXECUTED' | 'DISMISSED'
 export type ConfirmationStatus = 'PENDING' | 'EXECUTED' | 'STALE'
 export type RecipientReceiptFilter = 'ALL' | 'UNREAD' | 'READ_UNACKED' | 'ACKNOWLEDGED'
@@ -101,6 +101,7 @@ export interface ActionDraftResponse {
 
 export interface CreateActionDraftRequest {
   actionType: 'PUBLISH_NOTICE'
+  targetRef?: string
   payload: NoticeDraftPayload
   editReason?: string
 }
@@ -353,7 +354,9 @@ export async function fetchNotices(params?: {
 }
 
 export async function fetchNoticeDeliveries(noticeId: string): Promise<NoticeDeliveriesResponse> {
-  const response = await http.get<NoticeDeliveriesResponse>(`/api/v1/notices/${noticeId}/deliveries`)
+  const response = await http.get<NoticeDeliveriesResponse>(
+    `/api/v1/notices/${noticeId}/deliveries`,
+  )
   return response.data
 }
 

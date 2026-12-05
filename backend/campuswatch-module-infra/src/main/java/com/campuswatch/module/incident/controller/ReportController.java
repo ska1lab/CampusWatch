@@ -5,12 +5,16 @@ import com.campuswatch.framework.web.security.CurrentActor;
 import com.campuswatch.framework.web.trace.TraceIdFilter;
 import com.campuswatch.module.incident.controller.vo.CreateReportRequest;
 import com.campuswatch.module.incident.controller.vo.CreateReportSupplementRequest;
+import com.campuswatch.module.incident.controller.vo.CorrectReportLinkRequest;
+import com.campuswatch.module.incident.controller.vo.CorrectReportLinkResponse;
+import com.campuswatch.module.incident.controller.vo.ReportLinkHistoryResponse;
 import com.campuswatch.module.incident.controller.vo.ReportDetailResponse;
 import com.campuswatch.module.incident.controller.vo.ReportListResponse;
 import com.campuswatch.module.incident.controller.vo.ReportProgressResponse;
 import com.campuswatch.module.incident.controller.vo.ReviewReportRequest;
 import com.campuswatch.module.incident.controller.vo.ReviewReportResponse;
 import com.campuswatch.module.incident.service.ReportService;
+import com.campuswatch.module.incident.service.ReportLinkCorrectionService;
 import com.campuswatch.module.incident.service.ReportService.ReportWriteResult;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -31,9 +35,29 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReportController {
 
     private final ReportService reportService;
+    private final ReportLinkCorrectionService correctionService;
 
-    public ReportController(ReportService reportService) {
+    public ReportController(ReportService reportService, ReportLinkCorrectionService correctionService) {
         this.reportService = reportService;
+        this.correctionService = correctionService;
+    }
+
+    @PostMapping("/{reportId}/link-corrections")
+    public ResponseEntity<CorrectReportLinkResponse> correctLink(
+            @CurrentActor AuthenticatedActor actor,
+            @PathVariable UUID reportId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @Valid @RequestBody CorrectReportLinkRequest request) {
+        CorrectReportLinkResponse response = correctionService.correct(actor, reportId, request, key);
+        return ResponseEntity.status(response.replayed() ? HttpStatus.OK : HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping("/{reportId}/link-history")
+    public ReportLinkHistoryResponse linkHistory(
+            @CurrentActor AuthenticatedActor actor, @PathVariable UUID reportId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return correctionService.history(actor, reportId, page, size);
     }
 
     @PostMapping

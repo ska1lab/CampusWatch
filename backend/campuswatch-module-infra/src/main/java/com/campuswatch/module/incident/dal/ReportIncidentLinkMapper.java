@@ -2,12 +2,14 @@ package com.campuswatch.module.incident.dal;
 
 import com.campuswatch.module.incident.dal.dataobject.ReportIncidentLinkDO;
 import com.campuswatch.module.incident.dal.dataobject.ReportLinkRow;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface ReportIncidentLinkMapper {
@@ -24,6 +26,19 @@ public interface ReportIncidentLinkMapper {
 
     @Select("SELECT * FROM report_incident_link WHERE report_id = #{reportId} AND valid_to IS NULL")
     ReportIncidentLinkDO selectActiveByReportId(@Param("reportId") UUID reportId);
+
+    @Select("SELECT DISTINCT i.campus_id FROM report_incident_link l JOIN incident i ON i.id = l.incident_id WHERE l.report_id = #{reportId}")
+    List<UUID> selectHistoryCampuses(@Param("reportId") UUID reportId);
+
+    @Select("SELECT COUNT(*) FROM report_incident_link WHERE report_id = #{reportId}")
+    long countHistory(@Param("reportId") UUID reportId);
+
+    @Select("SELECT * FROM report_incident_link WHERE report_id = #{reportId} ORDER BY valid_from, id LIMIT #{limit} OFFSET #{offset}")
+    List<ReportIncidentLinkDO> selectHistoryPage(@Param("reportId") UUID reportId,
+            @Param("limit") int limit, @Param("offset") long offset);
+
+    @Update("UPDATE report_incident_link SET valid_to = #{at} WHERE id = #{id} AND valid_to IS NULL")
+    int endLink(@Param("id") UUID id, @Param("at") Instant at);
 
     @Select(
             """

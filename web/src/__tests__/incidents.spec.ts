@@ -311,8 +311,6 @@ describe('IncidentsView component (S04)', () => {
       entries: [],
       sessionExpiresAt: '2026-12-06T08:00:00Z',
     }
-    authStore.selectedCampusId = EAST_ID
-
     vi.spyOn(http, 'get').mockImplementation(async (url) => {
       if (url === '/api/v1/reports') {
         return {
@@ -357,26 +355,25 @@ describe('IncidentsView component (S04)', () => {
       return { data: sampleReportDetail() }
     })
 
-    const adminWrapper = mount(IncidentsView, { global: { plugins: [router] } })
     await flushPromises()
 
-    expect(adminWrapper.text()).toContain('东门地下通道北口')
-    expect(adminWrapper.text()).toContain('待审核')
+    expect(guestWrapper.text()).toContain('东门地下通道北口')
+    expect(guestWrapper.text()).toContain('待审核')
 
     // Verify stale confirmation / error banner rendering
     vi.spyOn(http, 'post').mockRejectedValueOnce(
       new ApiError('确认凭据已过期', { status: 409, code: 'STALE_CONFIRMATION', traceId: 't-stale' }),
     )
-    const inspectBtn = adminWrapper.findAll('button').find((b) => b.text().includes('查看与审核'))
+    const inspectBtn = guestWrapper.findAll('button').find((b) => b.text().includes('查看与审核'))
     await inspectBtn?.trigger('click')
     await flushPromises()
-    expect(adminWrapper.text()).toContain('上报详情与审核办理')
+    expect(guestWrapper.text()).toContain('上报详情与审核办理')
 
-    const submitReviewBtn = adminWrapper
+    const submitReviewBtn = guestWrapper
       .findAll('button')
       .find((b) => b.text().includes('提交审核决定'))
     await submitReviewBtn?.trigger('click')
     await flushPromises()
-    expect(adminWrapper.text()).toContain('STALE_CONFIRMATION')
+    expect(guestWrapper.text()).toContain('STALE_CONFIRMATION')
   })
 })

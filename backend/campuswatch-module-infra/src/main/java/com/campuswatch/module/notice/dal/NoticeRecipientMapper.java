@@ -26,6 +26,14 @@ public interface NoticeRecipientMapper {
             """)
     int insertRecipient(NoticeRecipientDO recipient);
 
+    @Insert("""
+            INSERT INTO notice_recipient (delivery_id, account_id, campus_at_publish, role_at_publish)
+            SELECT #{newDeliveryId}, account_id, campus_at_publish, role_at_publish
+            FROM notice_recipient WHERE delivery_id = #{initialDeliveryId}
+            """)
+    int copyInitialRecipients(@Param("initialDeliveryId") UUID initialDeliveryId,
+            @Param("newDeliveryId") UUID newDeliveryId);
+
     @Select(
             """
             <script>

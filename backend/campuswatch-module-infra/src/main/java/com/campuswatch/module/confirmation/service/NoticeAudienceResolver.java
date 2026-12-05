@@ -1,12 +1,21 @@
 package com.campuswatch.module.confirmation.service;
 
 import com.campuswatch.framework.common.error.BizException;
+import com.campuswatch.framework.common.error.ErrorCode;
 import com.campuswatch.framework.common.security.ActorRole;
+import com.campuswatch.framework.common.security.AuthenticatedActor;
 import com.campuswatch.framework.common.security.TokenDigester;
 import com.campuswatch.module.confirmation.controller.vo.AudienceCampusSnapshotVO;
 import com.campuswatch.module.confirmation.controller.vo.AudiencePreviewVO;
 import com.campuswatch.module.confirmation.controller.vo.AudienceRecipientPreviewVO;
 import com.campuswatch.module.confirmation.controller.vo.NoticeDraftPayloadVO;
+import com.campuswatch.module.confirmation.controller.vo.ReviewedNoticeSnapshotVO;
+import com.campuswatch.module.confirmation.dal.ActionConfirmationMapper;
+import com.campuswatch.module.confirmation.dal.dataobject.ActionConfirmationDO;
+import com.campuswatch.module.notice.dal.NoticeDeliveryMapper;
+import com.campuswatch.module.notice.dal.NoticeMapper;
+import com.campuswatch.module.notice.dal.dataobject.DeliverySummaryRow;
+import com.campuswatch.module.notice.dal.dataobject.NoticeDO;
 import com.campuswatch.module.identity.service.CampusDirectoryService;
 import com.campuswatch.module.identity.service.CampusSnapshot;
 import com.campuswatch.module.identity.service.IdentityAuthorizationService;
@@ -22,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Normalizes notice draft payloads, resolves deduplicated active intersection recipients, and
@@ -36,12 +46,24 @@ public class NoticeAudienceResolver {
 
     private final IdentityAuthorizationService identityAuthorizationService;
     private final CampusDirectoryService campusDirectoryService;
+    private final NoticeMapper noticeMapper;
+    private final NoticeDeliveryMapper deliveryMapper;
+    private final ActionConfirmationMapper confirmationMapper;
+    private final ObjectMapper objectMapper;
 
     public NoticeAudienceResolver(
             IdentityAuthorizationService identityAuthorizationService,
-            CampusDirectoryService campusDirectoryService) {
+            CampusDirectoryService campusDirectoryService,
+            NoticeMapper noticeMapper,
+            NoticeDeliveryMapper deliveryMapper,
+            ActionConfirmationMapper confirmationMapper,
+            ObjectMapper objectMapper) {
         this.identityAuthorizationService = identityAuthorizationService;
         this.campusDirectoryService = campusDirectoryService;
+        this.noticeMapper = noticeMapper;
+        this.deliveryMapper = deliveryMapper;
+        this.confirmationMapper = confirmationMapper;
+        this.objectMapper = objectMapper;
     }
 
     public NoticeDraftPayloadVO normalizeAndValidatePayload(NoticeDraftPayloadVO raw) {
@@ -53,8 +75,8 @@ public class NoticeAudienceResolver {
             throw BizException.validationError("noticeKind 仅支持 WARNING 或 GENERAL");
         }
         String deliveryKind = normalizeUpper(raw.deliveryKind());
-        if (!DELIVERY_INITIAL.equals(deliveryKind)) {
-            throw BizException.validationError("S02 仅支持 INITIAL 初始投递类型");
+        if (!Set.of(DELIVERY_INITIAL, "CORRECTION", "RETRACTION").contains(deliveryKind)) {
+            throw BizException.validationError("投递类型仅支持 INITIAL、CORRECTION 或 RETRACTION");
         }
         String title = raw.title() == null ? "" : raw.title().trim();
         if (title.isEmpty() || title.length() > 200) {
@@ -153,6 +175,56 @@ public class NoticeAudienceResolver {
                 campusSnapshots,
                 normalizedPayload.targetRoles(),
                 recipients);
+    }
+
+    public AudiencePreviewVO resolvePreview(NoticeDraftPayloadVO payload, UUID targetRef) {
+        return resolvePreview(payload, targetRef, null);
+    }
+
+    public AudiencePreviewVO resolvePreview(
+            NoticeDraftPayloadVO payload, UUID targetRef, AuthenticatedActor actor) {
+        if (DELIVERY_INITIAL.equals(payload.deliveryKind())) {
+            return resolvePreview(payload);
+        }
+        if (targetRef == null) {
+            throw BizException.validationError("更正或撤回必须指定原通知");
+        }
+        NoticeDO notice = noticeMapper.selectById(targetRef);
+        List<DeliverySummaryRow> deliveries = deliveryMapper.selectSummariesByNoticeId(targetRef);
+        DeliverySummaryRow initial = deliveries.stream().filter(d -> DELIVERY_INITIAL.equals(d.getKind()))
+                .findFirst().orElseThrow(() -> BizException.notFound("原通知不存在"));
+        ActionConfirmationDO confirmation = confirmationMapper.selectById(initial.getConfirmationId());
+        if (notice == null || confirmation == null) {
+            throw BizException.notFound("原通知不存在");
+        }
+        ReviewedNoticeSnapshotVO snapshot = objectMapper.readValue(
+                confirmation.getReviewedSnapshot(), ReviewedNoticeSnapshotVO.class);
+        if (actor != null && snapshot.payload().campusIds().stream().anyMatch(id -> !actor.hasCampusGrant(id))) {
+            throw BizException.notFound("原通知不存在或不在当前管理校区范围内");
+        }
+        if (!notice.getKind().equals(payload.noticeKind())
+                || !snapshot.payload().campusIds().equals(payload.campusIds())
+                || !snapshot.payload().targetRoles().equals(payload.targetRoles())) {
+            throw BizException.validationError("更正或撤回必须沿用原通知类型、校区和角色范围");
+        }
+        return snapshot.audience();
+    }
+
+    public void requireTargetVersion(NoticeDraftPayloadVO payload, UUID targetRef, long version) {
+        if (DELIVERY_INITIAL.equals(payload.deliveryKind())) {
+            if (version != 0) {
+                throw BizException.validationError("初始通知发布的 expectedTargetVersion 必须为 0");
+            }
+            return;
+        }
+        NoticeDO notice = noticeMapper.selectById(targetRef);
+        List<DeliverySummaryRow> deliveries = deliveryMapper.selectSummariesByNoticeId(targetRef);
+        if (notice == null || deliveries.isEmpty()) {
+            throw BizException.notFound("原通知不存在");
+        }
+        if (notice.getVersion() != version || "RETRACTION".equals(deliveries.get(0).getKind())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "通知版本已变化或已撤回");
+        }
     }
 
     public String computeAudienceDigest(

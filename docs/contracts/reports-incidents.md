@@ -5,6 +5,7 @@
 - **首交切片**：S04（[#10](https://github.com/ska1lab/CampusWatch/issues/10)）
 - **涉及端**：`backend/`、`web/`、`mobile/`
 - **用途**：冻结师生现场上报（含预警来源与独立初报）、本人补充材料与进度摘要、管理员审核（要求补充 / 不予受理 / 新建事件 / 归入已有未结案事件）、事件列表与已授权上下文详情、主预警核定，以及经人工确认的风险定级/调级接口契约，并扩展受控文件对上报附件的可见关系及 `action-drafts` / `confirmations` 对 `SET_RISK_LEVEL` 动作的支持。
+- **S08 扩展**：已受理上报的跨案归属纠正与历史查询见 [corrections.md](./corrections.md)。
 
 ---
 

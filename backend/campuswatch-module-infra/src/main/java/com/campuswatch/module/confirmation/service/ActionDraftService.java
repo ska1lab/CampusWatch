@@ -306,6 +306,12 @@ public class ActionDraftService {
         requireAuthorizedCampusesWithAttempt(
                 actor, normalized.campusIds(), OP_CREATE_DRAFT, null, null, traceId);
 
+        boolean initial = NoticeAudienceResolver.DELIVERY_INITIAL.equals(normalized.deliveryKind());
+        UUID existingNoticeId = initial ? null : request.targetRef();
+        if (!initial) {
+            audienceResolver.resolvePreview(normalized, existingNoticeId, actor);
+        }
+
         List<DraftCitationInputVO> normalizedCitations =
                 normalizeCitationInputs(request.citations());
 
@@ -314,7 +320,7 @@ public class ActionDraftService {
         String requestDigest =
                 computeDraftRequestDigest(
                         NoticeAudienceResolver.ACTION_PUBLISH_NOTICE,
-                        null,
+                        existingNoticeId,
                         normalized,
                         editReason,
                         normalizedCitations);
@@ -344,7 +350,7 @@ public class ActionDraftService {
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         UUID draftId = UUID.randomUUID();
-        UUID reservedNoticeId = UUID.randomUUID();
+        UUID reservedNoticeId = initial ? UUID.randomUUID() : existingNoticeId;
 
         ActionDraftDO draft = new ActionDraftDO();
         draft.setId(draftId);
@@ -867,6 +873,13 @@ public class ActionDraftService {
                     draft.getTargetRef(),
                     null,
                     traceId);
+            NoticeDraftPayloadVO previousPayload =
+                    readNoticePayload(existingRevisions.get(existingRevisions.size() - 1).getPayload());
+            if (NoticeAudienceResolver.DELIVERY_INITIAL.equals(normalized.deliveryKind())
+                    != NoticeAudienceResolver.DELIVERY_INITIAL.equals(previousPayload.deliveryKind())) {
+                throw BizException.validationError("初始投递与更正草案不能相互转换");
+            }
+            audienceResolver.resolvePreview(normalized, draft.getTargetRef(), actor);
             serializedPayload = writeJson(normalized);
         }
 
@@ -1134,11 +1147,13 @@ public class ActionDraftService {
                 draft.getTargetRef(),
                 traceId);
 
-        if (request.expectedTargetVersion() != 0L) {
-            throw BizException.validationError("初始通知发布的 expectedTargetVersion 必须为 0");
-        }
+        audienceResolver.requireTargetVersion(payload, draft.getTargetRef(), request.expectedTargetVersion());
 
-        AudiencePreviewVO liveAudience = audienceResolver.resolvePreview(payload);
+        AudiencePreviewVO liveAudience = audienceResolver.resolvePreview(payload, draft.getTargetRef(), actor);
+        if (!NoticeAudienceResolver.DELIVERY_INITIAL.equals(payload.deliveryKind())
+                && (request.reviewedAudienceDigest() == null || request.reviewedAudienceDigest().isBlank())) {
+            throw BizException.validationError("更正或撤回必须提交已核对名单摘要");
+        }
         if (liveAudience.totalCount() <= 0) {
             throw BizException.validationError("所选校区与角色交集下暂无启用中的收件人，无法确认发布");
         }
@@ -1995,7 +2010,7 @@ public class ActionDraftService {
         Object currentPayload = revisionVos.get(revisionVos.size() - 1).payload();
         AudiencePreviewVO preview =
                 NoticeAudienceResolver.ACTION_PUBLISH_NOTICE.equals(actionType)
-                        ? audienceResolver.resolvePreview((NoticeDraftPayloadVO) currentPayload)
+                        ? audienceResolver.resolvePreview((NoticeDraftPayloadVO) currentPayload, draft.getTargetRef(), actor)
                         : null;
 
         List<CampusResponderVO> eligibleResponders = null;
@@ -2257,9 +2272,15 @@ public class ActionDraftService {
             if (!hasAllCampusGrants(actor, noticeSnap.payload().campusIds())) {
                 staleReasons.add("CAMPUS_GRANT_REVOKED");
             }
-            AudiencePreviewVO liveAudience = audienceResolver.resolvePreview(noticeSnap.payload());
+            AudiencePreviewVO liveAudience = audienceResolver.resolvePreview(noticeSnap.payload(), confirmation.getTargetRef());
             if (!liveAudience.audienceDigest().equals(confirmation.getAudienceDigest())) {
                 staleReasons.add("AUDIENCE_CHANGED");
+            }
+            try {
+                audienceResolver.requireTargetVersion(noticeSnap.payload(), confirmation.getTargetRef(),
+                        confirmation.getExpectedTargetVersion());
+            } catch (BizException ex) {
+                staleReasons.add("TARGET_VERSION_CHANGED");
             }
         }
 

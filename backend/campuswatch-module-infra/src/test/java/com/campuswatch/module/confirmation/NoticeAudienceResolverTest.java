@@ -4,13 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.campuswatch.framework.common.error.BizException;
 import com.campuswatch.framework.common.error.ErrorCode;
 import com.campuswatch.framework.common.security.ActorRole;
 import com.campuswatch.module.confirmation.controller.vo.AudiencePreviewVO;
 import com.campuswatch.module.confirmation.controller.vo.NoticeDraftPayloadVO;
+import com.campuswatch.module.confirmation.controller.vo.ReviewedNoticeSnapshotVO;
+import com.campuswatch.module.confirmation.controller.vo.AudienceRecipientPreviewVO;
 import com.campuswatch.module.confirmation.service.NoticeAudienceResolver;
+import com.campuswatch.module.confirmation.dal.ActionConfirmationMapper;
+import com.campuswatch.module.confirmation.dal.dataobject.ActionConfirmationDO;
+import com.campuswatch.module.notice.dal.NoticeMapper;
+import com.campuswatch.module.notice.dal.NoticeDeliveryMapper;
+import com.campuswatch.module.notice.dal.dataobject.DeliverySummaryRow;
+import com.campuswatch.module.notice.dal.dataobject.NoticeDO;
+import tools.jackson.databind.ObjectMapper;
 import com.campuswatch.module.identity.service.CampusDirectoryService;
 import com.campuswatch.module.identity.service.CampusSnapshot;
 import com.campuswatch.module.identity.service.IdentityAuthorizationService;
@@ -36,11 +46,46 @@ class NoticeAudienceResolverTest {
     @Mock
     private CampusDirectoryService campusDirectoryService;
 
+    @Mock private NoticeMapper noticeMapper;
+    @Mock private NoticeDeliveryMapper deliveryMapper;
+    @Mock private ActionConfirmationMapper confirmationMapper;
+    @Mock private ObjectMapper objectMapper;
+
     private NoticeAudienceResolver resolver;
 
     @BeforeEach
     void setUp() {
-        resolver = new NoticeAudienceResolver(identityAuthorizationService, campusDirectoryService);
+        resolver = new NoticeAudienceResolver(identityAuthorizationService, campusDirectoryService,
+                noticeMapper, deliveryMapper, confirmationMapper, objectMapper);
+    }
+
+    @Test
+    void correctionUsesOriginalConfirmedRecipientsWithoutConsultingCurrentDirectory() {
+        UUID noticeId = UUID.randomUUID();
+        UUID confirmationId = UUID.randomUUID();
+        NoticeDraftPayloadVO initial = new NoticeDraftPayloadVO("WARNING", "INITIAL", "原预警", "原文",
+                List.of(EAST_ID), List.of(ActorRole.STUDENT_STAFF), true);
+        NoticeDraftPayloadVO corrected = new NoticeDraftPayloadVO("WARNING", "CORRECTION", "更正", "东门",
+                List.of(EAST_ID), List.of(ActorRole.STUDENT_STAFF), true);
+        AudienceRecipientPreviewVO recipient = new AudienceRecipientPreviewVO(ACC_1, "student.east1", "陈晨",
+                ActorRole.STUDENT_STAFF, EAST_ID, "EAST", "东校区");
+        AudiencePreviewVO original = new AudiencePreviewVO(1, "original-digest", List.of(),
+                List.of(ActorRole.STUDENT_STAFF), List.of(recipient));
+        NoticeDO notice = new NoticeDO();
+        notice.setKind("WARNING");
+        DeliverySummaryRow delivery = new DeliverySummaryRow();
+        delivery.setKind("INITIAL");
+        delivery.setConfirmationId(confirmationId);
+        ActionConfirmationDO confirmation = new ActionConfirmationDO();
+        confirmation.setReviewedSnapshot("snapshot");
+        when(noticeMapper.selectById(noticeId)).thenReturn(notice);
+        when(deliveryMapper.selectSummariesByNoticeId(noticeId)).thenReturn(List.of(delivery));
+        when(confirmationMapper.selectById(confirmationId)).thenReturn(confirmation);
+        when(objectMapper.readValue("snapshot", ReviewedNoticeSnapshotVO.class))
+                .thenReturn(new ReviewedNoticeSnapshotVO(initial, original));
+
+        assertThat(resolver.resolvePreview(corrected, noticeId)).isEqualTo(original);
+        verifyNoInteractions(identityAuthorizationService, campusDirectoryService);
     }
 
     @Test
@@ -118,7 +163,7 @@ class NoticeAudienceResolverTest {
         NoticeDraftPayloadVO bad =
                 new NoticeDraftPayloadVO(
                         "WARNING",
-                        "RETRACTION",
+                        "UNKNOWN",
                         "标题",
                         "正文",
                         List.of(EAST_ID),

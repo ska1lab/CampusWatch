@@ -5,6 +5,7 @@
 - **首交切片**：S02（[#8](https://github.com/ska1lab/CampusWatch/issues/8)）
 - **涉及端**：`backend/`、`web/`、`mobile/`
 - **用途**：冻结人工拟稿、修订留痕、人工确认凭据与回执查询、管理员定向发布预警/通知与回执核对，以及收件人个人消息中心（已读与收悉独立更新）的跨端接口契约。
+- **S08 扩展**：更正与撤回的拟稿、固定原名单和版本守卫以 [corrections.md](./corrections.md) 为准；下文实时名单及 `INITIAL` 限制只适用于首次投递。
 
 ---
 
@@ -38,7 +39,7 @@
 | `DraftStatus` | `DRAFT`、`CONFIRMED`、`EXECUTED`、`DISMISSED` | 草案生命周期状态 |
 | `ConfirmationStatus` | `PENDING`、`EXECUTED`、`STALE` | 确认凭据实时校验状态 |
 | `NoticeKind` | `WARNING`、`GENERAL` | 预警 / 普通通知 |
-| `DeliveryKind` | `INITIAL` | S02 交付初始投递 `INITIAL`（S08 扩展 `CORRECTION` / `RETRACTION`） |
+| `DeliveryKind` | `INITIAL`、`CORRECTION`、`RETRACTION` | 首次投递、更正和撤回；后两者规则见 S08 契约 |
 | `ActorRole` | `STUDENT_STAFF`、`DUTY_ADMIN`、`RESPONDER` | 同 [auth.md](./auth.md) |
 
 ### 新增错误码
@@ -63,7 +64,7 @@
 | 字段 | 类型 | 必填 | 校验规则 |
 | :--- | :--- | :--- | :--- |
 | `noticeKind` | `NoticeKind` | 是 | `WARNING` 或 `GENERAL` |
-| `deliveryKind` | `DeliveryKind` | 是 | S02 固定为 `INITIAL` |
+| `deliveryKind` | `DeliveryKind` | 是 | 首次投递为 `INITIAL`；S08 扩展 `CORRECTION` / `RETRACTION` |
 | `title` | `string` | 是 | 去首尾空白后长度 1–200 |
 | `body` | `string` | 是 | 去首尾空白后长度 1–4000 |
 | `campusIds` | `string[] (UUID)` | 是 | 非空数组，全部为有效校区 ID 且均在管理员授权范围内 |

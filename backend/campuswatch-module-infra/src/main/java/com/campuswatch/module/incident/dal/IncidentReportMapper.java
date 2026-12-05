@@ -35,6 +35,9 @@ public interface IncidentReportMapper {
     @Select("SELECT * FROM incident_report WHERE id = #{id} FOR UPDATE")
     IncidentReportDO selectByIdForUpdate(@Param("id") UUID id);
 
+    @Update("UPDATE incident_report SET version = version + 1, updated_at = #{at} WHERE id = #{id} AND version = #{version}")
+    int bumpVersion(@Param("id") UUID id, @Param("version") long version, @Param("at") Instant at);
+
     @Update(
             """
             UPDATE incident_report

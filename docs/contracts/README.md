@@ -54,6 +54,7 @@
 | [qa.md](./qa.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 带逐项原文引用的问答（SSE/JSON 双模式与断流恢复）、缺事实追问、证据不足、有效条款冲突并列展示与管理员人工采信接口（S05） |
 | [assistant-tasks.md](./assistant-tasks.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 智能体只读编排运行（SSE/JSON 双模式）、草案队列与驳回、关键条款失效守卫、校区处置人员目录、人工确认整批派发与任务查询接口（S06） |
 | [feedback-closure.md](./feedback-closure.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 任务进度/结果反馈、管理员验收/退回、普通撤销与必办撤销并豁免、改派/接替派发扩展、正常/零任务人工结案与事件时间线接口（S07） |
+| [corrections.md](./corrections.md) | 已冻结 | `backend/`、`web/`、`mobile/` | 原名单通知更正/撤回、上报跨案归属纠正与历史追溯（S08） |
 
 ## 4. 待冻结的业务契约
 

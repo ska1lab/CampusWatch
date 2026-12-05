@@ -193,6 +193,10 @@ public class NoticeDeliveryService {
         NoticeDraftPayloadVO payload = conf.reviewedSnapshot().payload();
         UUID singleCampus = singleCampusOrNull(payload.campusIds());
 
+        if (!deliveryKind.equals(payload.deliveryKind())) {
+            throw BizException.conflict(ErrorCode.STALE_CONFIRMATION, "投递类型与确认快照不一致");
+        }
+
         if (!conf.actorId().equals(actor.accountId())) {
             auditTrailService.recordAttempt(
                     traceId,
@@ -276,6 +280,11 @@ public class NoticeDeliveryService {
                     "REJECTED",
                     ex.getCode());
             throw ex;
+        }
+
+        if (!NoticeAudienceResolver.DELIVERY_INITIAL.equals(deliveryKind)) {
+            return executeCorrection(actor, noticeId, deliveryKind, request, idempotencyKey,
+                    requestDigest, conf, payload, singleCampus);
         }
 
         if (request.expectedNoticeVersion() != 0L || noticeMapper.selectById(noticeId) != null) {
@@ -429,6 +438,66 @@ public class NoticeDeliveryService {
                         0L,
                         0L);
         return new PublishNoticeDeliveryResponse(false, receipt.receiptId(), headerVo, deliveryVo);
+    }
+
+    private PublishNoticeDeliveryResponse executeCorrection(
+            AuthenticatedActor actor, UUID noticeId, String deliveryKind,
+            PublishNoticeDeliveryRequest request, String key, String digest,
+            ConfirmationExecutionContext conf, NoticeDraftPayloadVO payload, UUID singleCampus) {
+        NoticeDO notice = noticeMapper.selectByIdForUpdate(noticeId);
+        if (notice == null) {
+            throw BizException.notFound("原通知不存在");
+        }
+        List<DeliverySummaryRow> deliveries = noticeDeliveryMapper.selectSummariesByNoticeId(noticeId);
+        if (deliveries.isEmpty() || notice.getVersion().longValue() != request.expectedNoticeVersion()
+                || "RETRACTION".equals(deliveries.get(0).getKind())) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "通知版本已变化或已撤回");
+        }
+        AudiencePreviewVO original = audienceResolver.resolvePreview(payload, noticeId, actor);
+        if (!original.audienceDigest().equals(conf.audienceDigest())) {
+            throw BizException.conflict(ErrorCode.STALE_CONFIRMATION, "原投递名单与已确认快照不一致");
+        }
+        DeliverySummaryRow initial = deliveries.stream()
+                .filter(d -> NoticeAudienceResolver.DELIVERY_INITIAL.equals(d.getKind()))
+                .findFirst().orElseThrow(() -> BizException.notFound("原投递不存在"));
+        DeliverySummaryRow parent = deliveries.get(0);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        UUID deliveryId = UUID.randomUUID();
+        int seq = parent.getSeq() + 1;
+        NoticeDeliveryDO delivery = new NoticeDeliveryDO();
+        delivery.setId(deliveryId);
+        delivery.setNoticeId(noticeId);
+        delivery.setSeq(seq);
+        delivery.setKind(deliveryKind);
+        delivery.setParentDeliveryId(parent.getDeliveryId());
+        delivery.setTitle(payload.title());
+        delivery.setBody(payload.body());
+        delivery.setAudienceRule(initial.getAudienceRule());
+        delivery.setNeedsAck(Boolean.TRUE.equals(payload.needsAck()));
+        delivery.setConfirmationId(conf.confirmationId());
+        delivery.setPublishedBy(actor.accountId());
+        delivery.setPublishedAt(now);
+        noticeDeliveryMapper.insertDelivery(delivery);
+        int count = noticeRecipientMapper.copyInitialRecipients(initial.getDeliveryId(), deliveryId);
+        if (count != original.totalCount() || noticeMapper.bumpVersion(noticeId, notice.getVersion()) != 1) {
+            throw BizException.conflict(ErrorCode.VERSION_CONFLICT, "原名单或通知版本已变化");
+        }
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("noticeId", noticeId.toString());
+        details.put("deliveryId", deliveryId.toString());
+        details.put("seq", seq);
+        details.put("deliveryKind", deliveryKind);
+        details.put("recipientCount", count);
+        auditTrailService.recordFact("NOTICE", noticeId, notice.getVersion() + 1, 1,
+                "CORRECTION".equals(deliveryKind) ? "NOTICE_CORRECTED" : "NOTICE_RETRACTED",
+                singleCampus, actor.accountId(), now, "PUBLISHED", deliveryKind,
+                conf.confirmationId(), "ADMIN", writeJson(details));
+        CommandReceiptRecord receipt = commandReceiptService.recordReceipt(actor.accountId(),
+                OP_PUBLISH_DELIVERY, key, digest, conf.confirmationId(), deliveryId, writeJson(details), now);
+        actionDraftService.markDraftExecuted(conf.draftId(), now);
+        NoticeListRow header = noticeMapper.selectHeaderById(noticeId);
+        DeliverySummaryRow published = noticeDeliveryMapper.selectSummaryByDeliveryId(deliveryId);
+        return new PublishNoticeDeliveryResponse(false, receipt.receiptId(), toHeaderVo(header), toDeliveryVo(published));
     }
 
     private PublishNoticeDeliveryResponse handleConcurrentIntegrityConflict(
@@ -720,8 +789,8 @@ public class NoticeDeliveryService {
 
     private static String normalizeDeliveryKind(String raw) {
         String normalized = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
-        if (!NoticeAudienceResolver.DELIVERY_INITIAL.equals(normalized)) {
-            throw BizException.validationError("S02 仅支持 INITIAL 初始投递");
+        if (!Set.of(NoticeAudienceResolver.DELIVERY_INITIAL, "CORRECTION", "RETRACTION").contains(normalized)) {
+            throw BizException.validationError("投递类型仅支持 INITIAL、CORRECTION 或 RETRACTION");
         }
         return normalized;
     }
